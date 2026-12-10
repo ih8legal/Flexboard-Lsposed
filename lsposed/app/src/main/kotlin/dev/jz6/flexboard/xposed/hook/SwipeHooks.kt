@@ -173,10 +173,11 @@ object SwipeHooks {
                 // A space that goes through Gboard's own pipeline, so autocorrect is applied. If
                 // that fails the keyboard is left as it was; a raw space is never substituted,
                 // because a half-failed dispatch could type two.
-                val engineSpace = {
+                val engineSpace: () -> Unit = {
                     try {
                         val space = shape.keyData.withCode(event, KEYCODE_SPACE, null)
                         shape.sendEvent.invoke(self, space, time)
+                        Unit
                     } catch (throwable: Throwable) {
                         Logger.warn("swipe space through Gboard failed", throwable)
                     }
