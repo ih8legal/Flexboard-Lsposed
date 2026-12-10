@@ -76,6 +76,10 @@ data class Targets(
     val takeDeletedText: MethodRef?,
     /** Why anything is null, for the settings screen. Empty when everything resolved. */
     val failures: List<String>,
+    /** The suggestion strip's `(List, Candidate, boolean)` setter. Optional: swipe up only. */
+    val candidateStrip: MethodRef? = null,
+    /** `LatinIme`'s `(Candidate, boolean)` pick, the same call a tap on a suggestion makes. */
+    val selectCandidate: MethodRef? = null,
 ) {
     val complete: Boolean get() = failures.isEmpty()
 
@@ -88,6 +92,8 @@ data class Targets(
             .putRef("vibrationMode", vibrationMode)
             .putRef("scrubHandle", scrubHandle)
             .putRef("takeDeletedText", takeDeletedText)
+            .putRef("candidateStrip", candidateStrip)
+            .putRef("selectCandidate", selectCandidate)
             .put("failures", org.json.JSONArray(failures))
     }
 
@@ -102,6 +108,8 @@ data class Targets(
                 ref("scrubHandle"),
                 ref("takeDeletedText"),
                 List(failures?.length() ?: 0) { failures!!.getString(it) },
+                ref("candidateStrip"),
+                ref("selectCandidate"),
             )
         }
     }

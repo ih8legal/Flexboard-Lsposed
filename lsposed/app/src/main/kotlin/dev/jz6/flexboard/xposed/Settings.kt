@@ -56,6 +56,7 @@ object Keys {
     const val SWIPE_HOLD_MS = "swipe_hold_ms"
     const val DISABLE_GLIDE = "swipe_disable_glide"
     const val SPACE_AUTOCORRECT = "swipe_space_autocorrect"
+    const val SWIPE_UP = "swipe_up_cycle"
     const val HAPTICS = "haptics_primitives"
     const val VIBRATION_SLIDER = "vibration_slider"
     const val SUGGESTED = "suggested_settings"
@@ -73,6 +74,9 @@ object Defaults {
     const val SWIPE_HOLD_MS = 0
     const val DISABLE_GLIDE = true
     const val SPACE_AUTOCORRECT = true
+
+    /** Off by default: this one has not been run on a device. */
+    const val SWIPE_UP = false
     const val HAPTICS = true
     const val VIBRATION_SLIDER = true
     const val SUGGESTED = true
@@ -111,6 +115,7 @@ class Settings(private val prefs: () -> SharedPreferences?) {
     val maxWords get() = int(Keys.SWIPE_MAX_WORDS, Defaults.SWIPE_MAX_WORDS).coerceIn(1, MAX_WORDS_UNLIMITED)
     val holdMs get() = int(Keys.SWIPE_HOLD_MS, Defaults.SWIPE_HOLD_MS).coerceIn(0, 1000)
     val disableGlide get() = bool(Keys.DISABLE_GLIDE, Defaults.DISABLE_GLIDE)
+    val swipeUp get() = bool(Keys.SWIPE_UP, Defaults.SWIPE_UP)
     val spaceAutocorrect get() = bool(Keys.SPACE_AUTOCORRECT, Defaults.SPACE_AUTOCORRECT)
     val haptics get() = bool(Keys.HAPTICS, Defaults.HAPTICS)
     val vibrationSlider get() = bool(Keys.VIBRATION_SLIDER, Defaults.VIBRATION_SLIDER)

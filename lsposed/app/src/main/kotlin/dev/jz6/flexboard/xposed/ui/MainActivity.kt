@@ -108,6 +108,12 @@ class MainActivity : AppCompatActivity() {
                     "is entered. Off: a plain space, and the word stays as typed. Used when a swipe is set to Insert space.",
                 enabled = spaceUsed,
             )
+            toggle(
+                card, prefs, Keys.SWIPE_UP, Defaults.SWIPE_UP,
+                "Swipe up cycles suggestions (experimental)",
+                "Swipe up on any key to put in the next suggestion from the strip; keep swiping to step through the rest. " +
+                    "Not yet tested on a device.",
+            )
             slider(
                 card, prefs, Keys.SWIPE_MAX_WORDS, Defaults.SWIPE_MAX_WORDS, 1, MAX_WORDS_UNLIMITED,
                 "Words per swipe",

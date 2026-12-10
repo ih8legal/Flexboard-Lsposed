@@ -1,5 +1,6 @@
 package dev.jz6.flexboard.xposed.hook
 
+import android.content.res.Resources
 import android.graphics.Rect
 import android.inputmethodservice.InputMethodService
 import android.view.MotionEvent
@@ -80,6 +81,14 @@ object SwipeHooks {
         val shape = Shape.read(classLoader, scrubHandle.resolve(classLoader))
         val state = GestureState()
         val installed = ArrayList<String>()
+        val cycler =
+            try {
+                SuggestionCycler.install(module, classLoader, targets)
+            } catch (throwable: Throwable) {
+                Logger.warn("swipe up unavailable", throwable)
+                null
+            }
+        if (cycler != null) installed += "suggestions"
 
         // The keyboard service. Every non-Gboard action goes through its input connection.
         val onCreate = InputMethodService::class.java.getDeclaredMethod("onCreate")
@@ -136,6 +145,20 @@ object SwipeHooks {
             .intercept { chain ->
                 val self = chain.thisObject
                 val event = chain.getArg(0) as? MotionEvent
+                if (cycler != null && shape.route != null && event != null &&
+                    settings.swipeUp && shape.deleteHandler.isInstance(self)
+                ) {
+                    when (state.up.decide(event)) {
+                        SwipeUpDetector.CLAIM -> {
+                            // The same takeover the scrub makes for its own swipes: the key
+                            // pipeline drops the finger, so the letter is not typed.
+                            shape.takeOver(self!!)
+                            runCycle(cycler)
+                            return@intercept null
+                        }
+                        SwipeUpDetector.SWALLOW -> return@intercept null
+                    }
+                }
                 val widen =
                     settings.swipe &&
                         event != null &&
@@ -247,8 +270,90 @@ object SwipeHooks {
         return count
     }
 
+    private fun runCycle(cycler: SuggestionCycler) {
+        val ime = ImeActions.ime ?: return
+        val connection = ime.currentInputConnection ?: return
+        try {
+            cycler.step(ime, connection)
+        } catch (throwable: Throwable) {
+            Logger.warn("swipe up cycle failed", throwable)
+        }
+    }
+
+    /**
+     * Decides, per motion event, whether a swipe up has happened.
+     *
+     * The measure is the one the stock undo-autocorrect patch settled on from device testing: the
+     * finger must rise 24dp from the lowest point it has reached, and at least twice as far as it
+     * has moved sideways. One pointer is tracked; a second finger cancels the attempt.
+     */
+    private class SwipeUpDetector {
+        private var tracking = false
+        private var claimed = false
+        private var lowestY = 0f
+        private var xAtLowest = 0f
+
+        fun decide(event: MotionEvent): Int {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    tracking = true
+                    claimed = false
+                    lowestY = event.y
+                    xAtLowest = event.x
+                    return PASS
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    tracking = false
+                    return if (claimed) SWALLOW else PASS
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (claimed) return SWALLOW
+                    if (!tracking) return PASS
+                    val flick = FLICK_DP * Resources.getSystem().displayMetrics.density
+                    for (h in 0 until event.historySize) {
+                        if (qualifies(event.getHistoricalX(h), event.getHistoricalY(h), flick)) return hit()
+                    }
+                    return if (qualifies(event.x, event.y, flick)) hit() else PASS
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    // Let the scrub engine see the end so its own state resets.
+                    tracking = false
+                    claimed = false
+                    return PASS
+                }
+                else -> return if (claimed) SWALLOW else PASS
+            }
+        }
+
+        private fun hit(): Int {
+            claimed = true
+            tracking = false
+            return CLAIM
+        }
+
+        private fun qualifies(x: Float, y: Float, flick: Float): Boolean {
+            if (y > lowestY) {
+                lowestY = y
+                xAtLowest = x
+                return false
+            }
+            val rise = lowestY - y
+            return rise >= flick && CORRIDOR * Math.abs(x - xAtLowest) <= rise
+        }
+
+        companion object {
+            const val PASS = 0
+            const val CLAIM = 1
+            const val SWALLOW = 2
+            private const val FLICK_DP = 24f
+            private const val CORRIDOR = 2f
+        }
+    }
+
     /** Per-gesture bookkeeping. All of it is touched on the main thread. */
     private class GestureState {
+        val up = SwipeUpDetector()
+
         /** True only inside the one `ActionDef.b()` call being widened. */
         val inGate = ThreadLocal<Boolean>()
 
@@ -352,6 +457,7 @@ object SwipeHooks {
 
     /** Every member the hooks touch, read once and checked. A miss throws and installs nothing. */
     private class Shape(
+        val route: Field?,
         val handle: Method,
         val sendEvent: Method,
         val engineConstructor: Constructor<*>,
@@ -370,6 +476,14 @@ object SwipeHooks {
          * values. Of the engine's two rectangles the tracking one spans the keyboard's width; the
          * other is the key's own bounds.
          */
+        /** The takeover: the route's only `()V` method, which the scrub calls for its own swipes. */
+        fun takeOver(handler: Any) {
+            val target = route!!.get(handler) ?: return
+            val method =
+                route.type.declaredMethods.single { it.parameterCount == 0 && it.returnType == Void.TYPE }
+            method.invoke(target)
+        }
+
         fun stretchTracking(handler: Any) {
             if (startView.get(handler) == null) return
             val view = keyboard.get(handler) as? View ?: return
@@ -432,7 +546,20 @@ object SwipeHooks {
                 val rects = instanceFields.filter { it.type == Rect::class.java }
                 check(rects.size == 2) { "scrub engine has ${rects.size} Rect fields, expected 2" }
 
+                // The handler's route to its manager: the one interface-typed field whose type has
+                // exactly one no-argument void method. Absent means swipe up is simply unavailable.
+                val route =
+                    instanceFields
+                        .filter { field ->
+                            field.type.isInterface &&
+                                field.type.declaredMethods.count {
+                                    it.parameterCount == 0 && it.returnType == Void.TYPE
+                                } == 1
+                        }.singleOrNull()
+                        ?.also { it.isAccessible = true }
+
                 return Shape(
+                    route = route,
                     handle = handle,
                     sendEvent = sendEvent,
                     engineConstructor = engineConstructor,

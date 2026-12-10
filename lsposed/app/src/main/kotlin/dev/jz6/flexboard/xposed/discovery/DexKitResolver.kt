@@ -27,6 +27,9 @@ object DexKitResolver {
     /** Only the key-release effect calls the vibration mode selector and carries this label. */
     private const val KEY_RELEASE_ANCHOR = "PressEffectPlayerImpl.performKeyReleaseEffect"
 
+    /** In the suggestion strip controller, whose class declares the list setter. */
+    private const val STRIP_ANCHOR = "LatinCandidatesViewController.java"
+
     private val nativeLoadFailure: String? by lazy {
         try {
             System.loadLibrary("dexkit")
@@ -64,6 +67,10 @@ object DexKitResolver {
         val vibration = base?.vibrationMode ?: next?.vibrationMode
         val scrub = base?.scrubHandle ?: next?.scrubHandle
         val taken = base?.takeDeletedText ?: next?.takeDeletedText
+        val strip = base?.candidateStrip ?: next?.candidateStrip
+        val select = base?.selectCandidate ?: next?.selectCandidate
+        // The suggestion targets are not listed as failures: only swipe up needs them, and a
+        // missing one must not stop the other targets from being cached.
         val failures =
             buildList {
                 addAll(errors)
@@ -73,12 +80,13 @@ object DexKitResolver {
                 if (scrub == null) add("scrub engine entry point (swipes)")
                 if (taken == null) add("deleted-text getter (restore)")
             }
-        return Targets(longFactory, boolFactory, vibration, scrub, taken, failures)
+        return Targets(longFactory, boolFactory, vibration, scrub, taken, failures, strip, select)
     }
 
     private fun resolve(bridge: DexKitBridge): Targets {
         val longFactory = resolveLongFlagFactory(bridge)
         val boolFactory = resolveBoolFlagFactory(bridge, longFactory)
+        val strip = resolveCandidateStrip(bridge)
         return Targets(
             longFactory?.toRef(),
             boolFactory?.toRef(),
@@ -86,6 +94,8 @@ object DexKitResolver {
             resolveScrubHandle(bridge)?.toRef(),
             resolveTakeDeletedText(bridge)?.toRef(),
             emptyList(),
+            strip?.toRef(),
+            strip?.let { resolveSelectCandidate(bridge, it) }?.toRef(),
         )
     }
 
@@ -163,6 +173,47 @@ object DexKitResolver {
                     !it.isConstructor
             }.distinctBy { it.identity() }
             .singleOrNull()
+    }
+
+    /**
+     * The public `(List, Candidate, boolean)` method of the class that carries the strip
+     * controller's source-file label. A private method of the same shape sits beside it, so the
+     * modifier is what tells them apart.
+     */
+    private fun resolveCandidateStrip(bridge: DexKitBridge): MethodData? {
+        val anchor =
+            bridge
+                .findMethod { matcher { usingStrings = listOf(STRIP_ANCHOR) } }
+                .map { it.declaredClassName }
+                .distinct()
+                .singleOrNull()
+                ?: return null
+        return bridge
+            .getClassData(anchor)
+            ?.methods
+            ?.filter {
+                it.paramTypeNames.size == 3 &&
+                    it.paramTypeNames[0] == "java.util.List" &&
+                    it.paramTypeNames[2] == "boolean" &&
+                    it.returnTypeName == "void" &&
+                    java.lang.reflect.Modifier.isPublic(it.modifiers)
+            }?.singleOrNull()
+    }
+
+    /**
+     * `LatinIme.t(Candidate, boolean)`. Of the IME's `(Candidate, boolean)` methods it is the one
+     * doing the most, because it branches on the candidate's kind; the others only forward to the
+     * decoder.
+     */
+    private fun resolveSelectCandidate(bridge: DexKitBridge, strip: MethodData): MethodData? {
+        val candidate = strip.paramTypeNames[1]
+        val ime = bridge.getClassData(LATIN_IME) ?: return null
+        return ime.methods
+            .filter {
+                it.paramTypeNames == listOf(candidate, "boolean") &&
+                    it.returnTypeName == "void" &&
+                    !it.isConstructor
+            }.maxByOrNull { it.invokes.size }
     }
 
     private fun MethodData.identity() = "$declaredClassName.$methodName$paramTypeNames:$returnTypeName"

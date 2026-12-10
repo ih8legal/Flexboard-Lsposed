@@ -17,6 +17,8 @@ Built and checked against Gboard `18.0.3.954559732-release-arm64-v8a`.
 |---|---|
 | Swipe anywhere | Gboard's own word-scrub gesture, from any key rather than only backspace |
 | Swipe left / right | Pick the action for each direction (below) |
+| Apply autocorrect on swipe space | For the Insert space action: send the space through Gboard like a spacebar press (autocorrect applies), or a plain space |
+| Swipe up cycles suggestions | **Experimental, off by default.** Swipe up on any key to insert the next suggestion from the strip; keep swiping to step through the rest |
 | Words per swipe | Cap on how many words one swipe handles, 1 to no limit |
 | Hold delay | How long a press must be held before a swipe starts (restart) |
 | Turn off glide typing | A leftward drag is also a glide, so the two conflict (restart) |
@@ -28,9 +30,17 @@ Built and checked against Gboard `18.0.3.954559732-release-arm64-v8a`.
 ### Swipe actions
 
 Delete word (Gboard's own, drag back to restore; rightwards it deletes the next word), restore
-deleted words, delete character, move cursor by word or character, select by word or character,
+deleted words, insert space, delete character, move cursor by word or character, select by word or character,
 or do nothing. A swipe that really starts on the backspace key always behaves as Gboard's stock
 delete swipe.
+
+### Swipe up cycling, and what is guessed
+
+The first swipe picks the suggestion after the highlighted one through Gboard's own pick method;
+later swipes replace that text with the next candidate from the same list. Which candidate is the
+autocorrect (assumed: the highlighted one) and what a pick leaves in the editor (assumed: the
+text, plus at most one space) were read from the code, not observed. If the text before the cursor
+is not what was expected, the cycle restarts instead of editing blindly.
 
 ## How it survives Gboard updates
 
@@ -46,7 +56,7 @@ changed what it ships is left alone rather than overridden blind.
 
 - **Toolbar** (Bigger Toolbar, Text Action Buttons, Toolbar Hotkeys): these edit Gboard's resources,
   which is a different problem at runtime.
-- **Swipe up to undo autocorrect**: needs Gboard's decoder revert, not yet mapped for runtime use.
+- **Swipe up to undo autocorrect**: replaced here by swipe up cycling suggestions (above).
 - **Install as Gboard Clone, Bypass Signature, Hidden Features, Crash reporter**: they exist only
   because the Morphe build is re-signed, which this is not.
 
