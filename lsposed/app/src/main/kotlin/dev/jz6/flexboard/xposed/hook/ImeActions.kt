@@ -1,0 +1,109 @@
+package dev.jz6.flexboard.xposed.hook
+
+import android.inputmethodservice.InputMethodService
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.inputmethod.InputConnection
+import dev.jz6.flexboard.xposed.Logger
+import dev.jz6.flexboard.xposed.SwipeAction
+
+/**
+ * What a swipe does once it has been decided, done through the public `InputConnection` API.
+ *
+ * Nothing here touches Gboard's classes, which is deliberate: these actions are the part that has
+ * to keep working whatever Gboard renames. Only *when* to run them depends on its internals.
+ */
+object ImeActions {
+    /** Set when the keyboard service starts. Every action needs its current input connection. */
+    @Volatile
+    var ime: InputMethodService? = null
+
+    private var lastDeleted: String? = null
+    private var lastDeletedAt = 0L
+
+    /** Words a swipe deleted stay restorable for this long, then are forgotten. */
+    private const val RESTORE_WINDOW_MS = 120_000L
+
+    /** How far past the cursor to look when deleting forward. Words longer than this are cut. */
+    private const val LOOKAHEAD = 64
+
+    /** Called with the text Gboard's own scrub delete just removed. */
+    fun rememberDeleted(text: CharSequence?) {
+        if (text.isNullOrEmpty()) return
+        lastDeleted = text.toString()
+        lastDeletedAt = SystemClock.uptimeMillis()
+    }
+
+    /**
+     * Runs [action] once. [direction] is -1 for a left swipe and +1 for a right swipe, and is what
+     * the direction-aware actions follow.
+     */
+    fun perform(action: SwipeAction, direction: Int) {
+        val connection = ime?.currentInputConnection ?: return
+        try {
+            connection.beginBatchEdit()
+            try {
+                run(connection, action, direction)
+            } finally {
+                connection.endBatchEdit()
+            }
+        } catch (throwable: Throwable) {
+            Logger.warn("swipe action ${action.id} failed", throwable)
+        }
+    }
+
+    private fun run(ic: InputConnection, action: SwipeAction, direction: Int) {
+        when (action) {
+            SwipeAction.NONE -> Unit
+            SwipeAction.RESTORE_DELETED -> restore(ic)
+            SwipeAction.DELETE_CHAR ->
+                key(ic, if (direction < 0) KeyEvent.KEYCODE_DEL else KeyEvent.KEYCODE_FORWARD_DEL, 0)
+            // Gboard's own engine does the left one; this is the fallback and the right-hand side.
+            SwipeAction.DELETE_WORD ->
+                if (direction < 0) deleteWordBefore(ic) else deleteWordAfter(ic)
+            SwipeAction.MOVE_CHAR -> key(ic, arrow(direction), 0)
+            SwipeAction.MOVE_WORD -> key(ic, arrow(direction), CTRL)
+            SwipeAction.SELECT_CHAR -> key(ic, arrow(direction), SHIFT)
+            SwipeAction.SELECT_WORD -> key(ic, arrow(direction), SHIFT or CTRL)
+        }
+    }
+
+    private fun restore(ic: InputConnection) {
+        val text = lastDeleted ?: return
+        if (SystemClock.uptimeMillis() - lastDeletedAt > RESTORE_WINDOW_MS) {
+            lastDeleted = null
+            return
+        }
+        lastDeleted = null
+        ic.commitText(text, 1)
+    }
+
+    private fun deleteWordAfter(ic: InputConnection) {
+        val after = ic.getTextAfterCursor(LOOKAHEAD, 0)?.toString() ?: return
+        var end = 0
+        while (end < after.length && after[end].isWhitespace()) end++
+        while (end < after.length && !after[end].isWhitespace()) end++
+        if (end > 0) ic.deleteSurroundingText(0, end)
+    }
+
+    private fun deleteWordBefore(ic: InputConnection) {
+        val before = ic.getTextBeforeCursor(LOOKAHEAD, 0)?.toString() ?: return
+        var start = before.length
+        while (start > 0 && before[start - 1].isWhitespace()) start--
+        while (start > 0 && !before[start - 1].isWhitespace()) start--
+        val count = before.length - start
+        if (count > 0) ic.deleteSurroundingText(count, 0)
+    }
+
+    private fun arrow(direction: Int) =
+        if (direction < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+
+    private const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+    private const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+
+    private fun key(ic: InputConnection, code: Int, meta: Int) {
+        val now = SystemClock.uptimeMillis()
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+    }
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Flexboard</string>
+    <string name="app_description">Swipe gestures, haptics and other Flexboard tweaks for Gboard, applied at runtime with DexKit so they survive Gboard updates.</string>
+</resources>
