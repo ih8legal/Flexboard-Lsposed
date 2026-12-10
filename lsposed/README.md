@@ -1,0 +1,56 @@
+# Flexboard for LSPosed
+
+The Flexboard Gboard tweaks as an LSPosed module. Nothing is re-signed or repackaged: it runs
+inside your normal Gboard, and a settings app turns each feature on or off.
+
+Built and checked against Gboard `18.0.3.954559732-release-arm64-v8a`.
+
+## Install
+
+1. Build it (the `LSPosed module` workflow uploads the APKs) and install the debug APK.
+2. In LSPosed, enable **Flexboard (LSPosed)** and tick **Gboard** in its scope.
+3. Force-stop Gboard, then open **Flexboard** to change settings.
+
+## Features
+
+| Setting | What it does |
+|---|---|
+| Swipe anywhere | Gboard's own word-scrub gesture, from any key rather than only backspace |
+| Swipe left / right | Pick the action for each direction (below) |
+| Words per swipe | Cap on how many words one swipe handles, 1 to no limit |
+| Hold delay | How long a press must be held before a swipe starts (restart) |
+| Turn off glide typing | A leftward drag is also a glide, so the two conflict (restart) |
+| Modern keypress haptics | Android haptic primitives instead of a plain buzz |
+| Vibration slider everywhere | Shows Gboard's own strength slider on every device |
+| Suggested settings | Seeds flick keys, number long-press, suggestion strip, grammar check, smart replies on, offensive-word blocking and word suggestions off. Only settings you never touched are written (restart) |
+| Enable Rambler | Offers Rambler in Voice settings; not switched on for you |
+
+### Swipe actions
+
+Delete word (Gboard's own, drag back to restore; rightwards it deletes the next word), restore
+deleted words, delete character, move cursor by word or character, select by word or character,
+or do nothing. A swipe that really starts on the backspace key always behaves as Gboard's stock
+delete swipe.
+
+## How it survives Gboard updates
+
+Gboard is minified and renames its internals every release. Nothing here names an obfuscated
+member. DexKit finds each target by what it does (a flag name Gboard looks up by string, a trace
+label, who calls whom), and the result is cached per Gboard build so only the first start after an
+update pays for the search. A target that cannot be found disables only its own feature.
+
+The swipe, haptic and Rambler hooks also check the value they expect to replace, so a Gboard that
+changed what it ships is left alone rather than overridden blind.
+
+## Not ported
+
+- **Toolbar** (Bigger Toolbar, Text Action Buttons, Toolbar Hotkeys): these edit Gboard's resources,
+  which is a different problem at runtime.
+- **Swipe up to undo autocorrect**: needs Gboard's decoder revert, not yet mapped for runtime use.
+- **Install as Gboard Clone, Bypass Signature, Hidden Features, Crash reporter**: they exist only
+  because the Morphe build is re-signed, which this is not.
+
+## Status
+
+It compiles in CI. It has **not** been run on a device: nothing here has been seen working in
+Gboard yet, so treat the first install as a test.
