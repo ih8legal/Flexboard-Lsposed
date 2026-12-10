@@ -3,6 +3,7 @@ package dev.jz6.flexboard.xposed
 import android.app.Application
 import android.content.SharedPreferences
 import android.util.Log
+import com.google.android.material.color.DynamicColors
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import java.util.concurrent.CopyOnWriteArrayList
@@ -34,6 +35,7 @@ class FlexboardApp :
 
     override fun onCreate() {
         super.onCreate()
+        DynamicColors.applyToActivitiesIfAvailable(this)
         XposedServiceHelper.registerListener(this)
     }
 

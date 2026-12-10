@@ -23,6 +23,11 @@ enum class SwipeAction(
         "Restore deleted words",
         "Put back the words the last delete swipe removed.",
     ),
+    INSERT_SPACE(
+        "insert_space",
+        "Insert space",
+        "Types a space. Whether it also applies autocorrect is the switch below.",
+    ),
     DELETE_CHAR("delete_char", "Delete character", "Left: backspace. Right: forward delete."),
     MOVE_WORD("move_word", "Move cursor by word", "Moves in the direction of the swipe."),
     MOVE_CHAR("move_char", "Move cursor by character", "Moves in the direction of the swipe."),
@@ -50,6 +55,7 @@ object Keys {
     const val SWIPE_MAX_WORDS = "swipe_max_words"
     const val SWIPE_HOLD_MS = "swipe_hold_ms"
     const val DISABLE_GLIDE = "swipe_disable_glide"
+    const val SPACE_AUTOCORRECT = "swipe_space_autocorrect"
     const val HAPTICS = "haptics_primitives"
     const val VIBRATION_SLIDER = "vibration_slider"
     const val SUGGESTED = "suggested_settings"
@@ -66,6 +72,7 @@ object Defaults {
     const val SWIPE_MAX_WORDS = 1
     const val SWIPE_HOLD_MS = 0
     const val DISABLE_GLIDE = true
+    const val SPACE_AUTOCORRECT = true
     const val HAPTICS = true
     const val VIBRATION_SLIDER = true
     const val SUGGESTED = true
@@ -104,6 +111,7 @@ class Settings(private val prefs: () -> SharedPreferences?) {
     val maxWords get() = int(Keys.SWIPE_MAX_WORDS, Defaults.SWIPE_MAX_WORDS).coerceIn(1, MAX_WORDS_UNLIMITED)
     val holdMs get() = int(Keys.SWIPE_HOLD_MS, Defaults.SWIPE_HOLD_MS).coerceIn(0, 1000)
     val disableGlide get() = bool(Keys.DISABLE_GLIDE, Defaults.DISABLE_GLIDE)
+    val spaceAutocorrect get() = bool(Keys.SPACE_AUTOCORRECT, Defaults.SPACE_AUTOCORRECT)
     val haptics get() = bool(Keys.HAPTICS, Defaults.HAPTICS)
     val vibrationSlider get() = bool(Keys.VIBRATION_SLIDER, Defaults.VIBRATION_SLIDER)
     val suggested get() = bool(Keys.SUGGESTED, Defaults.SUGGESTED)

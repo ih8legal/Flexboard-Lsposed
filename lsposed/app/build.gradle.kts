@@ -109,6 +109,7 @@ dependencies {
     compileOnly(libs.libxposed.api)
     implementation(libs.libxposed.service)
     implementation(libs.dexkit)
+    implementation(libs.material)
 }
 
 abstract class GenerateXposedModuleProp : DefaultTask() {

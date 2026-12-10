@@ -56,6 +56,7 @@ object ImeActions {
         when (action) {
             SwipeAction.NONE -> Unit
             SwipeAction.RESTORE_DELETED -> restore(ic)
+            SwipeAction.INSERT_SPACE -> insertRawSpace(ic)
             SwipeAction.DELETE_CHAR ->
                 key(ic, if (direction < 0) KeyEvent.KEYCODE_DEL else KeyEvent.KEYCODE_FORWARD_DEL, 0)
             // Gboard's own engine does the left one; this is the fallback and the right-hand side.
@@ -66,6 +67,17 @@ object ImeActions {
             SwipeAction.SELECT_CHAR -> key(ic, arrow(direction), SHIFT)
             SwipeAction.SELECT_WORD -> key(ic, arrow(direction), SHIFT or CTRL)
         }
+    }
+
+    /**
+     * A space typed straight into the editor, with no autocorrect.
+     *
+     * The composing word is finished first, as typed. Committing text while a word is still being
+     * composed would replace the word with the space.
+     */
+    fun insertRawSpace(ic: InputConnection) {
+        ic.finishComposingText()
+        ic.commitText(" ", 1)
     }
 
     private fun restore(ic: InputConnection) {

@@ -1,20 +1,25 @@
 package dev.jz6.flexboard.xposed.ui
 
-import android.app.Activity
+import android.content.Context
 import android.content.SharedPreferences
-import android.graphics.Typeface
 import android.os.Bundle
-import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
+import android.view.WindowInsets
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
-import android.widget.Spinner
-import android.widget.Switch
 import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.widget.TextViewCompat
+import com.google.android.material.R as M
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
+import com.google.android.material.textfield.MaterialAutoCompleteTextView
+import com.google.android.material.textfield.TextInputLayout
+import com.google.android.material.appbar.MaterialToolbar
 import dev.jz6.flexboard.xposed.Defaults
 import dev.jz6.flexboard.xposed.FlexboardApp
 import dev.jz6.flexboard.xposed.Keys
@@ -22,33 +27,46 @@ import dev.jz6.flexboard.xposed.MAX_WORDS_UNLIMITED
 import dev.jz6.flexboard.xposed.SwipeAction
 
 /**
- * The settings screen: one switch per feature, and a picker for what each swipe direction does.
+ * The settings screen, in Material 3: a top app bar, a status card, and one filled card per group.
  *
- * Built from plain views on purpose. The screen has a dozen controls and no navigation, so a UI
- * toolkit would be most of the module's size and none of its value. Every change is written to the
- * remote preferences straight away; the hooks read them on the next gesture, so most settings
- * need no restart. The two that are read when Gboard builds its keyboard say so.
+ * Built in code because the screen is a dozen controls with no navigation. Every change is written
+ * to the remote preferences straight away; the hooks read them on the next gesture, so most
+ * settings need no restart. The ones read when Gboard builds its keyboard say so.
  */
-class MainActivity : Activity() {
+class MainActivity : AppCompatActivity() {
     private val app get() = application as FlexboardApp
     private lateinit var content: LinearLayout
     private val refresh: () -> Unit = { runOnUiThread { render() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "Flexboard"
+        val toolbar = MaterialToolbar(this).apply { title = getString(dev.jz6.flexboard.xposed.R.string.app_name) }
         content =
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                val pad = dp(16)
-                setPadding(pad, pad, pad, pad)
+                val side = dp(16)
+                setPadding(side, dp(8), side, dp(24))
             }
-        setContentView(
+        val scroll =
             ScrollView(this).apply {
                 isFillViewport = true
+                clipToPadding = false
                 addView(content, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            },
-        )
+            }
+        val root =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(MaterialColors.getColor(this, M.attr.colorSurface))
+                addView(toolbar, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                // Edge to edge is forced at this target; keep the content clear of the bars.
+                setOnApplyWindowInsetsListener { view, insets ->
+                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                    WindowInsets.CONSUMED
+                }
+            }
+        setContentView(root)
         render()
     }
 
@@ -67,97 +85,155 @@ class MainActivity : Activity() {
         content.removeAllViews()
         val prefs = app.remotePreferences()
 
-        heading("Flexboard", big = true)
-        val status =
-            if (prefs == null) {
-                "Not connected to LSPosed. Enable this module for Gboard in LSPosed, then reopen " +
-                    "this screen. Changes cannot be saved until it is connected."
-            } else {
-                "Connected to ${app.frameworkName ?: "LSPosed"}. Changes apply to Gboard live; " +
-                    "force-stop Gboard to apply the two marked (restart)."
+        statusCard(prefs != null)
+
+        section("Swipe") { card ->
+            toggle(
+                card, prefs, Keys.SWIPE, Defaults.SWIPE,
+                "Swipe anywhere",
+                "Run Gboard's word-scrub gesture from any key, not just backspace. Off leaves Gboard stock.",
+            )
+            actionPicker(card, prefs, Keys.SWIPE_LEFT, Defaults.SWIPE_LEFT, "Swipe left")
+            actionPicker(card, prefs, Keys.SWIPE_RIGHT, Defaults.SWIPE_RIGHT, "Swipe right")
+            val spaceUsed =
+                prefs != null &&
+                    listOf(Keys.SWIPE_LEFT to Defaults.SWIPE_LEFT, Keys.SWIPE_RIGHT to Defaults.SWIPE_RIGHT)
+                        .any { (key, default) ->
+                            SwipeAction.fromId(prefs.getString(key, null), default) == SwipeAction.INSERT_SPACE
+                        }
+            toggle(
+                card, prefs, Keys.SPACE_AUTOCORRECT, Defaults.SPACE_AUTOCORRECT,
+                "Apply autocorrect on swipe space",
+                "On: the space goes through Gboard like a spacebar press, so the highlighted suggestion " +
+                    "is entered. Off: a plain space, and the word stays as typed. Used when a swipe is set to Insert space.",
+                enabled = spaceUsed,
+            )
+            slider(
+                card, prefs, Keys.SWIPE_MAX_WORDS, Defaults.SWIPE_MAX_WORDS, 1, MAX_WORDS_UNLIMITED,
+                "Words per swipe",
+            ) { if (it >= MAX_WORDS_UNLIMITED) "No limit" else it.toString() }
+            slider(card, prefs, Keys.SWIPE_HOLD_MS, Defaults.SWIPE_HOLD_MS, 0, 400, "Hold delay (restart)", step = 10) {
+                "$it ms"
             }
-        note(status)
+            toggle(
+                card, prefs, Keys.DISABLE_GLIDE, Defaults.DISABLE_GLIDE,
+                "Turn off glide typing (restart)",
+                "A leftward drag is also a glide, so the two conflict. Written to Gboard's own setting at start.",
+            )
+        }
 
-        heading("Swipe")
-        toggle(
-            prefs,
-            Keys.SWIPE,
-            Defaults.SWIPE,
-            "Swipe anywhere",
-            "Run Gboard's word-scrub gesture from any key, not just backspace. Off leaves Gboard stock.",
-        )
-        actionPicker(prefs, Keys.SWIPE_LEFT, Defaults.SWIPE_LEFT, "Swipe left")
-        actionPicker(prefs, Keys.SWIPE_RIGHT, Defaults.SWIPE_RIGHT, "Swipe right")
-        slider(
-            prefs,
-            Keys.SWIPE_MAX_WORDS,
-            Defaults.SWIPE_MAX_WORDS,
-            1,
-            MAX_WORDS_UNLIMITED,
-            "Words per swipe",
-        ) { if (it >= MAX_WORDS_UNLIMITED) "no limit" else it.toString() }
-        slider(prefs, Keys.SWIPE_HOLD_MS, Defaults.SWIPE_HOLD_MS, 0, 400, "Hold delay (restart)") { "$it ms" }
-        toggle(
-            prefs,
-            Keys.DISABLE_GLIDE,
-            Defaults.DISABLE_GLIDE,
-            "Turn off glide typing (restart)",
-            "A leftward drag is also a glide, so the two conflict. Written to Gboard's own setting at start.",
-        )
+        section("Haptics") { card ->
+            toggle(
+                card, prefs, Keys.HAPTICS, Defaults.HAPTICS,
+                "Modern keypress haptics",
+                "Android's haptic primitives instead of a plain buzz. Changes what the strength slider means, from milliseconds to intensity.",
+            )
+            toggle(
+                card, prefs, Keys.VIBRATION_SLIDER, Defaults.VIBRATION_SLIDER,
+                "Vibration slider everywhere",
+                "Show Gboard's own strength slider on every device.",
+            )
+        }
 
-        heading("Haptics")
-        toggle(
-            prefs,
-            Keys.HAPTICS,
-            Defaults.HAPTICS,
-            "Modern keypress haptics",
-            "Android's haptic primitives instead of a plain buzz. Changes what the strength slider means, from milliseconds to intensity.",
-        )
-        toggle(
-            prefs,
-            Keys.VIBRATION_SLIDER,
-            Defaults.VIBRATION_SLIDER,
-            "Vibration slider everywhere",
-            "Show Gboard's own strength slider on every device.",
-        )
+        section("Gboard") { card ->
+            toggle(
+                card, prefs, Keys.SUGGESTED, Defaults.SUGGESTED,
+                "Suggested settings (restart)",
+                "Turns on flick keys, number long-press, suggestion strip, grammar check and smart replies, and turns off offensive-word blocking and word suggestions. Only settings you never touched are written.",
+            )
+            toggle(
+                card, prefs, Keys.RAMBLER, Defaults.RAMBLER,
+                "Enable Rambler",
+                "Offers Google Rambler (agentic dictation) as a choice in Voice settings. It is not turned on for you.",
+            )
+        }
+    }
 
-        heading("Gboard")
-        toggle(
-            prefs,
-            Keys.SUGGESTED,
-            Defaults.SUGGESTED,
-            "Suggested settings (restart)",
-            "Turns on flick keys, number long-press, suggestion strip, grammar check and smart replies, and turns off offensive-word blocking and word suggestions. Only settings you never touched are written.",
+    private fun statusCard(connected: Boolean) {
+        val card =
+            MaterialCardView(this, null, M.attr.materialCardViewFilledStyle).apply {
+                setCardBackgroundColor(
+                    MaterialColors.getColor(
+                        this, if (connected) M.attr.colorSecondaryContainer else M.attr.colorErrorContainer,
+                    ),
+                )
+            }
+        val onColor =
+            MaterialColors.getColor(
+                card, if (connected) M.attr.colorOnSecondaryContainer else M.attr.colorOnErrorContainer,
+            )
+        val box = column(dp(16))
+        box.addView(
+            text(
+                if (connected) "Connected" else "Not connected",
+                M.attr.textAppearanceTitleMedium, onColor,
+            ),
         )
-        toggle(
-            prefs,
-            Keys.RAMBLER,
-            Defaults.RAMBLER,
-            "Enable Rambler",
-            "Offers Google Rambler (agentic dictation) as a choice in Voice settings. It is not turned on for you.",
+        box.addView(
+            text(
+                if (connected) {
+                    "${app.frameworkName ?: "LSPosed"}. Changes apply to Gboard live; force-stop Gboard to apply the ones marked (restart)."
+                } else {
+                    "Enable this module for Gboard in LSPosed, then reopen this screen. Changes cannot be saved until it is connected."
+                },
+                M.attr.textAppearanceBodyMedium, onColor,
+            ),
         )
+        card.addView(box)
+        content.addView(card, cardParams(top = 8))
+    }
+
+    private fun section(title: String, body: (LinearLayout) -> Unit) {
+        content.addView(
+            text(title, M.attr.textAppearanceTitleSmall, MaterialColors.getColor(content, M.attr.colorPrimary)).apply {
+                setPadding(dp(8), 0, 0, 0)
+            },
+            cardParams(top = 24),
+        )
+        val card = MaterialCardView(this, null, M.attr.materialCardViewFilledStyle)
+        val box = column(dp(16))
+        body(box)
+        card.addView(box)
+        content.addView(card, cardParams(top = 8))
     }
 
     private fun toggle(
+        parent: LinearLayout,
         prefs: SharedPreferences?,
         key: String,
         default: Boolean,
         label: String,
         summary: String,
+        enabled: Boolean = true,
     ) {
         val row =
-            Switch(this).apply {
-                text = label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                isEnabled = prefs != null
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(56)
+            }
+        val texts = column(0)
+        texts.addView(text(label, M.attr.textAppearanceBodyLarge, onSurface()))
+        texts.addView(text(summary, M.attr.textAppearanceBodyMedium, onSurfaceVariant()))
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val switch =
+            MaterialSwitch(this).apply {
+                isEnabled = prefs != null && enabled
                 isChecked = prefs?.getBoolean(key, default) ?: default
                 setOnCheckedChangeListener { _, checked -> prefs?.edit()?.putBoolean(key, checked)?.apply() }
             }
-        content.addView(row, matchWrap(top = 12))
-        note(summary)
+        row.addView(
+            switch,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { marginStart = dp(16) },
+        )
+        if (!(prefs != null && enabled)) texts.alpha = 0.5f
+        row.setOnClickListener { if (switch.isEnabled) switch.toggle() }
+        parent.addView(row, rowParams())
     }
 
     private fun actionPicker(
+        parent: LinearLayout,
         prefs: SharedPreferences?,
         key: String,
         default: SwipeAction,
@@ -165,108 +241,104 @@ class MainActivity : Activity() {
     ) {
         val actions = SwipeAction.entries
         val current = SwipeAction.fromId(prefs?.getString(key, null), default)
-        content.addView(
-            TextView(this).apply {
-                text = label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            },
-            matchWrap(top = 12),
-        )
-        val summary = TextView(this).apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f) }
-        val spinner =
-            Spinner(this).apply {
-                adapter =
-                    ArrayAdapter(
-                        this@MainActivity,
-                        android.R.layout.simple_spinner_dropdown_item,
-                        actions.map { it.label },
-                    )
-                setSelection(actions.indexOf(current))
+        val layout =
+            TextInputLayout(this, null, M.attr.textInputFilledExposedDropdownMenuStyle).apply {
+                hint = label
                 isEnabled = prefs != null
-                onItemSelectedListener =
-                    object : AdapterView.OnItemSelectedListener {
-                        override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                            val picked = actions[position]
-                            summary.text = picked.summary
-                            if (prefs != null && picked != SwipeAction.fromId(prefs.getString(key, null), default)) {
-                                prefs.edit().putString(key, picked.id).apply()
-                            }
-                        }
-
-                        override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-                    }
+                helperText = current.summary
             }
-        summary.text = current.summary
-        content.addView(spinner, matchWrap())
-        content.addView(summary, matchWrap())
+        val field =
+            MaterialAutoCompleteTextView(layout.context).apply {
+                inputType = 0
+                setAdapter(
+                    android.widget.ArrayAdapter(
+                        layout.context,
+                        android.R.layout.simple_list_item_1,
+                        actions.map { it.label },
+                    ),
+                )
+                setText(current.label, false)
+                setOnItemClickListener { _, _, position, _ ->
+                    val picked = actions[position]
+                    layout.helperText = picked.summary
+                    prefs?.edit()?.putString(key, picked.id)?.apply()
+                    // The autocorrect switch below depends on what is picked.
+                    post { render() }
+                }
+            }
+        layout.addView(field, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        parent.addView(layout, rowParams(top = 8))
     }
 
     private fun slider(
+        parent: LinearLayout,
         prefs: SharedPreferences?,
         key: String,
         default: Int,
         min: Int,
         max: Int,
         label: String,
+        step: Int = 1,
         format: (Int) -> String,
     ) {
         val value = (prefs?.getInt(key, default) ?: default).coerceIn(min, max)
-        val title =
-            TextView(this).apply {
-                text = "$label: ${format(value)}"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            }
-        content.addView(title, matchWrap(top = 12))
-        content.addView(
-            SeekBar(this).apply {
-                this.max = max - min
-                progress = value - min
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val valueText = text(format(value), M.attr.textAppearanceLabelLarge, onSurfaceVariant())
+        header.addView(
+            text(label, M.attr.textAppearanceBodyLarge, onSurface()),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        header.addView(valueText)
+        parent.addView(header, rowParams(top = 12))
+        parent.addView(
+            Slider(this).apply {
+                valueFrom = min.toFloat()
+                valueTo = max.toFloat()
+                stepSize = step.toFloat()
+                this.value = value.toFloat()
                 isEnabled = prefs != null
-                setOnSeekBarChangeListener(
-                    object : SeekBar.OnSeekBarChangeListener {
-                        override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                            title.text = "$label: ${format(progress + min)}"
-                        }
+                addOnChangeListener { _, v, _ -> valueText.text = format(v.toInt()) }
+                addOnSliderTouchListener(
+                    object : Slider.OnSliderTouchListener {
+                        override fun onStartTrackingTouch(slider: Slider) = Unit
 
-                        override fun onStartTrackingTouch(bar: SeekBar?) = Unit
-
-                        override fun onStopTrackingTouch(bar: SeekBar?) {
-                            prefs?.edit()?.putInt(key, (bar?.progress ?: 0) + min)?.apply()
+                        override fun onStopTrackingTouch(slider: Slider) {
+                            prefs?.edit()?.putInt(key, slider.value.toInt())?.apply()
                         }
                     },
                 )
             },
-            matchWrap(),
+            rowParams(),
         )
     }
 
-    private fun heading(text: String, big: Boolean = false) {
-        content.addView(
-            TextView(this).apply {
-                this.text = text
-                setTypeface(typeface, Typeface.BOLD)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (big) 28f else 20f)
-            },
-            matchWrap(top = if (big) 0 else 28),
-        )
-    }
+    private fun text(value: String, appearanceAttr: Int, color: Int) =
+        TextView(this).apply {
+            text = value
+            val resolved = android.util.TypedValue()
+            if (context.theme.resolveAttribute(appearanceAttr, resolved, true)) {
+                TextViewCompat.setTextAppearance(this, resolved.resourceId)
+            }
+            setTextColor(color)
+        }
 
-    private fun note(text: String) {
-        content.addView(
-            TextView(this).apply {
-                this.text = text
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                alpha = 0.75f
-            },
-            matchWrap(top = 2),
-        )
-    }
+    private fun onSurface() = MaterialColors.getColor(content, M.attr.colorOnSurface)
 
-    private fun matchWrap(top: Int = 0) =
-        LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = dp(top) }
+    private fun onSurfaceVariant() = MaterialColors.getColor(content, M.attr.colorOnSurfaceVariant)
 
-    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun column(padding: Int) =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padding, padding, padding, padding)
+        }
+
+    private fun cardParams(top: Int) =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(top) }
+
+    private fun rowParams(top: Int = 4) = cardParams(top)
+
+    private fun Context.dpOf(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun dp(value: Int) = dpOf(value)
 }

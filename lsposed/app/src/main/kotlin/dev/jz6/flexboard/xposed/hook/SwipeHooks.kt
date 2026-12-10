@@ -60,6 +60,9 @@ object SwipeHooks {
     /** `KeyEvent.KEYCODE_DEL`, which is also what the delete handler is configured to start on. */
     private const val KEYCODE_DEL = 67
 
+    /** `KeyEvent.KEYCODE_SPACE`, the code the spacebar's press carries. */
+    private const val KEYCODE_SPACE = 62
+
     /** How far past the keyboard's edges a swipe may drift before it counts as leaving. */
     private const val SLACK_DP = 48
 
@@ -166,7 +169,19 @@ object SwipeHooks {
                     return@intercept chain.proceed()
                 }
                 val count = shape.keyData.payload(event) as? Int ?: return@intercept chain.proceed()
-                val forwarded = route(count, settings, state)
+                val time = chain.getArg(1) as? Long ?: 0L
+                // A space that goes through Gboard's own pipeline, so autocorrect is applied. If
+                // that fails the keyboard is left as it was; a raw space is never substituted,
+                // because a half-failed dispatch could type two.
+                val engineSpace = {
+                    try {
+                        val space = shape.keyData.withCode(event, KEYCODE_SPACE, null)
+                        shape.sendEvent.invoke(self, space, time)
+                    } catch (throwable: Throwable) {
+                        Logger.warn("swipe space through Gboard failed", throwable)
+                    }
+                }
+                val forwarded = route(count, settings, state, engineSpace)
                 if (forwarded == count) {
                     chain.proceed()
                 } else {
@@ -201,7 +216,12 @@ object SwipeHooks {
      * for a right one. Returns the count to forward, which is [count] unless the action mapped to
      * that direction is one Gboard's engine does not perform itself.
      */
-    private fun route(count: Int, settings: Settings, state: GestureState): Int {
+    private fun route(
+        count: Int,
+        settings: Settings,
+        state: GestureState,
+        engineSpace: () -> Unit,
+    ): Int {
         val cap = settings.maxWords
         val limit = if (cap >= MAX_WORDS_UNLIMITED) Int.MAX_VALUE else cap
 
@@ -211,14 +231,16 @@ object SwipeHooks {
             if (action == SwipeAction.DELETE_WORD) {
                 return if (state.startedOnBackspace || -count <= limit) count else -limit
             }
-            state.runSteps(action, -1, minOf(-count, limit))
+            state.runSteps(action, -1, minOf(-count, limit), settings.spaceAutocorrect, engineSpace)
             return 0
         }
 
         if (count > 0) {
             // Gboard clamps a rightward count to zero and does nothing with it, so it is never
             // forwarded; the mapped action runs here instead.
-            state.runSteps(settings.swipeRight, +1, minOf(count, limit))
+            state.runSteps(
+                settings.swipeRight, +1, minOf(count, limit), settings.spaceAutocorrect, engineSpace,
+            )
             return 0
         }
         return count
@@ -241,16 +263,29 @@ object SwipeHooks {
         }
 
         /** Runs [action] until [target] steps of this direction have been done in this gesture. */
-        fun runSteps(action: SwipeAction, direction: Int, target: Int) {
+        fun runSteps(
+            action: SwipeAction,
+            direction: Int,
+            target: Int,
+            autocorrectSpace: Boolean,
+            engineSpace: () -> Unit,
+        ) {
+            val step = {
+                if (action == SwipeAction.INSERT_SPACE && autocorrectSpace) {
+                    engineSpace()
+                } else {
+                    ImeActions.perform(action, direction)
+                }
+            }
             if (direction < 0) {
                 while (doneLeft < target) {
                     doneLeft++
-                    ImeActions.perform(action, direction)
+                    step()
                 }
             } else {
                 while (doneRight < target) {
                     doneRight++
-                    ImeActions.perform(action, direction)
+                    step()
                 }
             }
         }
@@ -270,6 +305,9 @@ object SwipeHooks {
 
         fun create(code: Int, category: Any?, payload: Any?, tail: Int): Any =
             constructor.newInstance(code, category, payload, tail)
+
+        fun withCode(instance: Any, code: Int, payload: Any?): Any =
+            create(code, categoryField?.get(instance), payload, tailField.getInt(instance))
 
         fun withPayload(instance: Any, payload: Any?): Any =
             create(
