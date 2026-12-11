@@ -44,32 +44,31 @@ android {
         buildConfig = true
     }
 
+    // One shared key for every build, so any build installs over any other. CI supplies it from
+    // GitHub secrets; with nothing supplied (a fresh clone, a fork pull request) the default debug
+    // key is used and the build still works.
     signingConfigs {
-        create("release") {
-            fun secret(name: String): String? =
-                providers.gradleProperty(name).orElse(providers.environmentVariable(name)).orNull
-
-            val storeFilePath = secret("RELEASE_STORE_FILE")
-            if (!storeFilePath.isNullOrBlank()) {
-                storeFile = file(storeFilePath)
-                storePassword = secret("RELEASE_STORE_PASSWORD")
-                keyAlias = secret("RELEASE_KEY_ALIAS")
-                keyPassword = secret("RELEASE_KEY_PASSWORD")
-            } else {
-                logger.warn("RELEASE_STORE_FILE not found. Release signing is disabled.")
+        val keystorePath = providers.environmentVariable("KEYSTORE_PATH").orNull
+        if (!keystorePath.isNullOrBlank()) {
+            create("shared") {
+                storeFile = file(keystorePath)
+                storePassword = providers.environmentVariable("KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("KEY_PASSWORD").get()
             }
         }
     }
 
     buildTypes {
         debug {
+            signingConfigs.findByName("shared")?.let { signingConfig = it }
             ndk {
                 abiFilters += "x86_64"
             }
         }
 
         release {
-            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
+            signingConfigs.findByName("shared")?.let { signingConfig = it }
             // Kept off on purpose: every hook here is reflection against Gboard, and the module
             // is small enough that shrinking buys nothing but a harder-to-read stack trace.
             isMinifyEnabled = false

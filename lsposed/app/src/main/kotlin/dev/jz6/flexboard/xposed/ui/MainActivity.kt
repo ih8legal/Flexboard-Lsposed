@@ -272,7 +272,9 @@ class MainActivity : AppCompatActivity() {
                     post { render() }
                 }
             }
-        layout.addView(field, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // TextInputLayout is a LinearLayout and hands these params to its input frame, so they must be
+        // LinearLayout params; plain ViewGroup params crash its measure pass.
+        layout.addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         parent.addView(layout, rowParams(top = 8))
     }
 
