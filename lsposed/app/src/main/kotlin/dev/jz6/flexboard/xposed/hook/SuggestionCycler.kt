@@ -40,6 +40,15 @@ class SuggestionCycler private constructor(
     private var snapshot: Snapshot? = null
     private var cycle: Cycle? = null
 
+    /**
+     * The object [select] belongs to. It is *not* the `InputMethodService`: Gboard's service
+     * (`LatinIME`) holds a separate engine object (`LatinIme`) that carries the pick method, so
+     * the service handed to the swipe actions is the wrong receiver. It is captured as the engine
+     * is constructed, and again whenever Gboard makes a pick itself.
+     */
+    @Volatile
+    private var engine: Any? = null
+
     private fun textOf(candidate: Any): String = text.get(candidate)?.toString().orEmpty()
 
     fun remember(list: List<*>?, highlighted: Any?) {
@@ -91,7 +100,12 @@ class SuggestionCycler private constructor(
 
     private fun enter(ime: Any, ordered: List<Any>, why: String) {
         val texts = ordered.map(::textOf)
-        select.invoke(ime, ordered.first(), true)
+        val target = engine
+        if (target == null) {
+            Logger.warn("suggestion: Gboard's engine object not captured yet")
+            return
+        }
+        select.invoke(target, ordered.first(), true)
         snapshot = null
         Logger.info("suggestion ($why): entered '${texts.first()}' of ${texts.size}")
         // Whether the pick left a trailing space is read from the editor on the next step.
@@ -184,6 +198,25 @@ class SuggestionCycler private constructor(
                         result
                     }
             }
+            // Capture the engine object the pick method must be called on.
+            val capture: (Any?) -> Unit = { if (it != null && select.declaringClass.isInstance(it)) cycler.engine = it }
+            for (constructor in select.declaringClass.declaredConstructors) {
+                module
+                    .hook(constructor)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept { chain ->
+                        val result = chain.proceed()
+                        capture(chain.thisObject)
+                        result
+                    }
+            }
+            module
+                .hook(select)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept { chain ->
+                    capture(chain.thisObject)
+                    chain.proceed()
+                }
             Logger.info("suggestions: hooked ${targets.size} candidate setters, pick ${select.name}")
             current = cycler
             return cycler
