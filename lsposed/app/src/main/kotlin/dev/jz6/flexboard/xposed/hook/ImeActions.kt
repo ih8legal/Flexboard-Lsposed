@@ -82,7 +82,13 @@ object ImeActions {
         val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
         val midWord = before.isNotEmpty() && !before.last().isWhitespace()
         if (midWord) {
-            pick(ic, 0)
+            val cycler = SuggestionCycler.current
+            val service = ime
+            if (cycler == null || service == null) {
+                Logger.warn("suggestion action unavailable: cycler=${cycler != null} ime=${service != null}")
+            } else {
+                cycler.pickCompletion(service, ic)
+            }
             if (!endsWithWhitespace(ic)) insertRawSpace(ic)
         } else if (!spaceToPeriod(ic)) {
             insertRawSpace(ic)
