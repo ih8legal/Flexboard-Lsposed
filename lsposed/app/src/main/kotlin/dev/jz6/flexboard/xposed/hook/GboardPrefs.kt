@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import dev.jz6.flexboard.xposed.Logger
 import dev.jz6.flexboard.xposed.Settings
+import dev.jz6.flexboard.xposed.SwipeAction
 
 /**
  * Writes Gboard's own settings before the keyboard reads them.
@@ -22,6 +23,9 @@ object GboardPrefs {
 
     /** `enable_gesture_input` is glide typing. A leftward drag is also a glide, so they conflict. */
     private const val GLIDE_TYPING = "enable_gesture_input"
+
+    /** `pref_enable_flick_symbols`: swipe up or down on a key types its secondary symbol. */
+    private const val FLICK_SYMBOLS = "pref_enable_flick_symbols"
 
     private val suggested: List<Pair<String, Boolean>> =
         listOf(
@@ -65,6 +69,13 @@ object GboardPrefs {
                         wrote = true
                     }
                 }
+            }
+
+            if (settings.swipeUp != SwipeAction.NONE) {
+                // A swipe up on a key is also Gboard's flick-up symbol. With flick keys on, Gboard
+                // takes the gesture first, so swipe up would only ever reach keys without one.
+                editor.putBoolean(FLICK_SYMBOLS, false)
+                wrote = true
             }
 
             if (wrote) editor.apply()

@@ -44,7 +44,10 @@ class SuggestionCycler private constructor(
 
     fun remember(list: List<*>?, highlighted: Any?) {
         val usable = list?.filterNotNull()?.filter { textOf(it).isNotBlank() }.orEmpty()
-        if (usable.isNotEmpty()) snapshot = Snapshot(usable, highlighted)
+        if (usable.isNotEmpty()) {
+            snapshot = Snapshot(usable, highlighted)
+            Logger.debug { "suggestions: ${usable.map(::textOf)} highlighted=${highlighted?.let(::textOf)}" }
+        }
     }
 
     /** Enters the main suggestion, then lets [step] cycle through the others. */
@@ -119,6 +122,15 @@ class SuggestionCycler private constructor(
     }
 
     companion object {
+        private val KEYBOARD_OVERRIDES =
+            listOf(
+                "com.google.android.apps.inputmethod.latin.keyboard.LatinPrimeKeyboard",
+                "com.google.android.apps.inputmethod.latin.keyboard.PageablePrimeKeyboard",
+                "com.google.android.apps.inputmethod.latin.keyboard.LatinDigitsKeyboard",
+                "com.google.android.apps.inputmethod.latin.keyboard.LatinSymbolsKeyboard",
+                "com.google.android.apps.inputmethod.latin.keyboard.AccessoryKeyboard",
+            )
+
         /** The installed cycler, for the swipe actions. Null until the strip hook is in. */
         @Volatile
         var current: SuggestionCycler? = null
@@ -149,14 +161,30 @@ class SuggestionCycler private constructor(
                     ?.apply { isAccessible = true }
                     ?: error("candidate type has no text field")
             val cycler = SuggestionCycler(select, text)
-            module
-                .hook(strip)
-                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
-                .intercept { chain ->
-                    val result = chain.proceed()
-                    cycler.remember(chain.getArg(0) as? List<*>, chain.getArg(1))
-                    result
+            // The base method and every keyboard that overrides it (letters, digits, symbols, ...).
+            // The overrides have the same name and signature; each is found by name, so a class
+            // missing from this Gboard build is just skipped.
+            val targets = LinkedHashSet<Method>()
+            targets += strip
+            for (name in KEYBOARD_OVERRIDES) {
+                try {
+                    val method = classLoader.loadClass(name).getDeclaredMethod(strip.name, *strip.parameterTypes)
+                    if (!Modifier.isAbstract(method.modifiers)) targets += method
+                } catch (_: ClassNotFoundException) {
+                } catch (_: NoSuchMethodException) {
                 }
+            }
+            for (method in targets) {
+                module
+                    .hook(method)
+                    .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                    .intercept { chain ->
+                        val result = chain.proceed()
+                        cycler.remember(chain.getArg(0) as? List<*>, chain.getArg(1))
+                        result
+                    }
+            }
+            Logger.info("suggestions: hooked ${targets.size} candidate setters, pick ${select.name}")
             current = cycler
             return cycler
         }

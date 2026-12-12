@@ -61,6 +61,9 @@ object SwipeHooks {
     /** `KeyEvent.KEYCODE_DEL`, which is also what the delete handler is configured to start on. */
     private const val KEYCODE_DEL = 67
 
+    /** `KeyEvent.KEYCODE_SPACE`. The spacebar is reserved for Gboard's own cursor drag. */
+    private const val KEYCODE_SPACE = 62
+
     /** How far past the keyboard's edges a swipe may drift before it counts as leaving. */
     private const val SLACK_DP = 48
 
@@ -131,9 +134,15 @@ object SwipeHooks {
                     // One use per gesture start. Anything else asking while the flag is up is not
                     // the comparison being widened.
                     state.inGate.set(false)
-                    state.startedOnBackspace =
-                        real != null && shape.keyData.code(real) == KEYCODE_DEL
-                    shape.keyData.create(KEYCODE_DEL, null, null, 0)
+                    val realCode = real?.let { shape.keyData.code(it) } ?: -1
+                    state.startKeyCode = realCode
+                    state.startedOnBackspace = realCode == KEYCODE_DEL
+                    // The spacebar keeps Gboard's cursor drag, so it is never widened.
+                    if (settings.swipe && realCode != KEYCODE_SPACE) {
+                        shape.keyData.create(KEYCODE_DEL, null, null, 0)
+                    } else {
+                        real
+                    }
                 } else {
                     real
                 }
@@ -148,12 +157,16 @@ object SwipeHooks {
                 val self = chain.thisObject
                 val event = chain.getArg(0) as? MotionEvent
                 val upAction = settings.swipeUp
-                if (upAction != SwipeAction.NONE && shape.route != null && event != null &&
-                    shape.deleteHandler.isInstance(self) &&
-                    // A swipe that began on backspace belongs to the scrub, not to swipe up.
-                    !(state.startedOnBackspace && event.actionMasked != MotionEvent.ACTION_DOWN)
+                val isDelete = event != null && shape.deleteHandler.isInstance(self)
+                if (isDelete && event!!.actionMasked == MotionEvent.ACTION_DOWN) state.reset()
+                if (upAction != SwipeAction.NONE && shape.route != null && isDelete &&
+                    // Backspace belongs to the scrub and the spacebar to the cursor drag.
+                    !(
+                        (state.startedOnBackspace || state.startKeyCode == KEYCODE_SPACE) &&
+                            event!!.actionMasked != MotionEvent.ACTION_DOWN
+                    )
                 ) {
-                    when (state.up.decide(event)) {
+                    when (state.up.decide(event!!)) {
                         SwipeUpDetector.CLAIM -> {
                             // The same takeover the scrub makes for its own swipes: the key
                             // pipeline drops the finger, so the letter is not typed.
@@ -165,8 +178,9 @@ object SwipeHooks {
                         SwipeUpDetector.SWALLOW -> return@intercept null
                     }
                 }
+                // The gate also runs for swipe up, which needs to know which key the touch began on.
                 val widen =
-                    settings.swipe &&
+                    (settings.swipe || upAction != SwipeAction.NONE) &&
                         event != null &&
                         event.actionMasked == MotionEvent.ACTION_DOWN &&
                         shape.deleteHandler.isInstance(self)
@@ -181,7 +195,7 @@ object SwipeHooks {
                         } finally {
                             state.inGate.set(false)
                         }
-                    shape.stretchTracking(self!!)
+                    if (settings.swipe) shape.stretchTracking(self!!)
                     result
                 }
             }
@@ -335,10 +349,15 @@ object SwipeHooks {
 
         @Volatile
         var startedOnBackspace = false
+
+        /** The key code the current touch began on, or -1 when not known. */
+        @Volatile
+        var startKeyCode = -1
         private var doneLeft = 0
         private var doneRight = 0
 
         fun reset() {
+            startKeyCode = -1
             startedOnBackspace = false
             doneLeft = 0
             doneRight = 0

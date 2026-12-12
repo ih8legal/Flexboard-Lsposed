@@ -112,7 +112,7 @@ class MainActivity : AppCompatActivity() {
             actionPicker(card, prefs, Keys.SWIPE_RIGHT, Defaults.SWIPE_RIGHT, "Swipe right", all)
             actionPicker(
                 card, prefs, Keys.SWIPE_UP_ACTION, Defaults.SWIPE_UP,
-                "Swipe up (replaces Gboard's flick-up keys)", up,
+                "Swipe up (restart; turns off flick keys)", up,
             )
             val spaceUsed =
                 prefs != null &&

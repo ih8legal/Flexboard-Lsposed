@@ -26,7 +26,7 @@ install the new one, and re-enable the module and its Gboard scope in LSPosed.
 |---|---|
 | Swipe anywhere | Gboard's own word-scrub gesture, from any key rather than only backspace |
 | Swipe left / right | Pick the action for each direction (below) |
-| Swipe up | Its own action, off by default. It claims the gesture, so it replaces Gboard's flick-up symbol keys while set |
+| Swipe up | Its own action, off by default, from any key except the spacebar (reserved for Gboard's cursor drag). It claims the gesture, so while it is set the module turns Gboard's flick keys off at start |
 | Suggestions after a swiped space | With a swipe set to Insert space: the first swipe types the space, each swipe after it enters the strip's main suggestion. Off: every swipe is just a space |
 | Words per swipe | Cap on how many words one swipe handles, 1 to no limit |
 | Hold delay | How long a press must be held before a swipe starts (restart) |

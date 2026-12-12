@@ -27,8 +27,7 @@ object DexKitResolver {
     /** Only the key-release effect calls the vibration mode selector and carries this label. */
     private const val KEY_RELEASE_ANCHOR = "PressEffectPlayerImpl.performKeyReleaseEffect"
 
-    /** In the suggestion strip controller, whose class declares the list setter. */
-    private const val STRIP_ANCHOR = "LatinCandidatesViewController.java"
+    private const val PRIME_KEYBOARD = "com.google.android.libraries.inputmethod.keyboard.impl.PrimeKeyboard"
 
     private val nativeLoadFailure: String? by lazy {
         try {
@@ -176,29 +175,26 @@ object DexKitResolver {
     }
 
     /**
-     * The public `(List, Candidate, boolean)` method of the class that carries the strip
-     * controller's source-file label. A private method of the same shape sits beside it, so the
-     * modifier is what tells them apart.
+     * The keyboard layer's candidate setter, `PrimeKeyboard.c(List, Candidate, boolean)`.
+     *
+     * Every update to the suggestion strip passes through it: the IME hands candidates to the
+     * keyboard manager, which hands them to the active keyboard. The class has a name Gboard
+     * cannot rename (layout XML refers to it); only the method is picked by shape, as the one
+     * `(List, X, boolean) -> void` on it. A candidate setter that sits further in, on the toolbar's
+     * controller, was tried first and is fed only by the toolbar, so it never saw the strip.
      */
-    private fun resolveCandidateStrip(bridge: DexKitBridge): MethodData? {
-        val anchor =
-            bridge
-                .findMethod { matcher { usingStrings = listOf(STRIP_ANCHOR) } }
-                .map { it.declaredClassName }
-                .distinct()
-                .singleOrNull()
-                ?: return null
-        return bridge
-            .getClassData(anchor)
+    private fun resolveCandidateStrip(bridge: DexKitBridge): MethodData? =
+        bridge
+            .getClassData(PRIME_KEYBOARD)
             ?.methods
             ?.filter {
                 it.paramTypeNames.size == 3 &&
                     it.paramTypeNames[0] == "java.util.List" &&
                     it.paramTypeNames[2] == "boolean" &&
                     it.returnTypeName == "void" &&
-                    java.lang.reflect.Modifier.isPublic(it.modifiers)
+                    !it.isConstructor &&
+                    !java.lang.reflect.Modifier.isStatic(it.modifiers)
             }?.singleOrNull()
-    }
 
     /**
      * `LatinIme.t(Candidate, boolean)`. Of the IME's `(Candidate, boolean)` methods it is the one
