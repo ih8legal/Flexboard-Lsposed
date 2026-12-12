@@ -90,6 +90,7 @@ object SwipeHooks {
             }
         if (cycler != null) installed += "suggestions"
         ImeActions.suggestAfterSpace = { settings.suggestAfterSpace }
+        ImeActions.periodAfterSpace = { settings.periodAfterSpace }
         Logger.info(
             "swipe up: takeover route ${if (shape.route != null) "found" else "MISSING"}, " +
                 "suggestions ${if (cycler != null) "ready" else "UNAVAILABLE"}",
@@ -157,30 +158,44 @@ object SwipeHooks {
                 val self = chain.thisObject
                 val event = chain.getArg(0) as? MotionEvent
                 val upAction = settings.swipeUp
+                val downAction = settings.swipeDown
+                val vertical = upAction != SwipeAction.NONE || downAction != SwipeAction.NONE
                 val isDelete = event != null && shape.deleteHandler.isInstance(self)
                 if (isDelete && event!!.actionMasked == MotionEvent.ACTION_DOWN) state.reset()
-                if (upAction != SwipeAction.NONE && shape.route != null && isDelete &&
+                if (vertical && shape.route != null && isDelete &&
                     // Backspace belongs to the scrub and the spacebar to the cursor drag.
                     !(
                         (state.startedOnBackspace || state.startKeyCode == KEYCODE_SPACE) &&
                             event!!.actionMasked != MotionEvent.ACTION_DOWN
                     )
                 ) {
-                    when (state.up.decide(event!!)) {
-                        SwipeUpDetector.CLAIM -> {
-                            // The same takeover the scrub makes for its own swipes: the key
-                            // pipeline drops the finger, so the letter is not typed.
-                            shape.takeOver(self!!)
-                            Logger.info("swipe up: claimed, running ${upAction.id}")
-                            ImeActions.perform(upAction, -1)
-                            return@intercept null
+                    val ended =
+                        event!!.actionMasked == MotionEvent.ACTION_UP ||
+                            event.actionMasked == MotionEvent.ACTION_CANCEL
+                    if (state.verticalClaimed && !ended) return@intercept null
+                    val up = if (upAction != SwipeAction.NONE) state.up.decide(event) else SwipeUpDetector.PASS
+                    val down = if (downAction != SwipeAction.NONE) state.down.decide(event) else SwipeUpDetector.PASS
+                    val claimed =
+                        when {
+                            up == SwipeUpDetector.CLAIM -> "up" to upAction
+                            down == SwipeUpDetector.CLAIM -> "down" to downAction
+                            else -> null
                         }
-                        SwipeUpDetector.SWALLOW -> return@intercept null
+                    if (claimed != null) {
+                        // The same takeover the scrub makes for its own swipes: the key
+                        // pipeline drops the finger, so the letter is not typed.
+                        state.verticalClaimed = true
+                        shape.takeOver(self!!)
+                        Logger.info("swipe ${claimed.first}: claimed, running ${claimed.second.id}")
+                        ImeActions.perform(claimed.second, -1)
+                        return@intercept null
                     }
+                    if (up == SwipeUpDetector.SWALLOW || down == SwipeUpDetector.SWALLOW) return@intercept null
+                    if (ended) state.verticalClaimed = false
                 }
                 // The gate also runs for swipe up, which needs to know which key the touch began on.
                 val widen =
-                    (settings.swipe || upAction != SwipeAction.NONE) &&
+                    (settings.swipe || vertical) &&
                         event != null &&
                         event.actionMasked == MotionEvent.ACTION_DOWN &&
                         shape.deleteHandler.isInstance(self)
@@ -277,7 +292,7 @@ object SwipeHooks {
      * finger must rise 24dp from the lowest point it has reached, and at least twice as far as it
      * has moved sideways. One pointer is tracked; a second finger cancels the attempt.
      */
-    private class SwipeUpDetector {
+    private class SwipeUpDetector(private val upward: Boolean = true) {
         private var tracking = false
         private var claimed = false
         private var lowestY = 0f
@@ -322,12 +337,15 @@ object SwipeHooks {
         }
 
         private fun qualifies(x: Float, y: Float, flick: Float): Boolean {
-            if (y > lowestY) {
+            // Measured from the extreme the finger has reached the opposite way, so a drag that
+            // starts the wrong way and turns round still counts from where it turned.
+            val moved = if (upward) lowestY - y else y - lowestY
+            if (moved < 0) {
                 lowestY = y
                 xAtLowest = x
                 return false
             }
-            val rise = lowestY - y
+            val rise = moved
             return rise >= flick && CORRIDOR * Math.abs(x - xAtLowest) <= rise
         }
 
@@ -342,7 +360,12 @@ object SwipeHooks {
 
     /** Per-gesture bookkeeping. All of it is touched on the main thread. */
     private class GestureState {
-        val up = SwipeUpDetector()
+        val up = SwipeUpDetector(upward = true)
+        val down = SwipeUpDetector(upward = false)
+
+        /** Set once a vertical swipe has run, until the finger lifts. */
+        @Volatile
+        var verticalClaimed = false
 
         /** True only inside the one `ActionDef.b()` call being widened. */
         val inGate = ThreadLocal<Boolean>()
@@ -357,6 +380,7 @@ object SwipeHooks {
         private var doneRight = 0
 
         fun reset() {
+            verticalClaimed = false
             startKeyCode = -1
             startedOnBackspace = false
             doneLeft = 0

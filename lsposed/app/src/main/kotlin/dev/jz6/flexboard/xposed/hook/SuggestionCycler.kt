@@ -51,11 +51,20 @@ class SuggestionCycler private constructor(
 
     private fun textOf(candidate: Any): String = text.get(candidate)?.toString().orEmpty()
 
+    private fun isWord(value: String): Boolean = value.any { it.isLetterOrDigit() }
+
     fun remember(list: List<*>?, highlighted: Any?) {
-        val usable = list?.filterNotNull()?.filter { textOf(it).isNotBlank() }.orEmpty()
+        // Only candidates that read as words. Emoji (and punctuation-only entries) share the strip
+        // with the words, and one of them used to win as "the main suggestion". A call whose list
+        // holds no word at all, such as an emoji-only update, leaves the last real list in place.
+        val usable = list?.filterNotNull()?.filter { isWord(textOf(it)) }.orEmpty()
         if (usable.isNotEmpty()) {
-            snapshot = Snapshot(usable, highlighted)
-            Logger.debug { "suggestions: ${usable.map(::textOf)} highlighted=${highlighted?.let(::textOf)}" }
+            val main = highlighted?.takeIf { h -> usable.any { it === h } }
+            snapshot = Snapshot(usable, main)
+            Logger.info(
+                "suggestions: ${usable.map(::textOf)} main=${main?.let(::textOf)} " +
+                    "(strip had ${list?.size ?: 0})",
+            )
         }
     }
 
@@ -71,10 +80,13 @@ class SuggestionCycler private constructor(
         enter(ime, rotated(all, main), "main")
     }
 
-    /** One cycling step: the next suggestion, or a first pick if nothing is being cycled. */
-    fun step(ime: Any, connection: InputConnection) {
+    /**
+     * One cycling step: the next suggestion ([delta] = 1) or the previous one (-1), or a first
+     * pick if nothing is being cycled. Going back from nothing starts at the last suggestion.
+     */
+    fun step(ime: Any, connection: InputConnection, delta: Int = 1) {
         val active = cycle
-        if (active != null && continueCycle(active, connection)) return
+        if (active != null && continueCycle(active, connection, delta)) return
         cycle = null
         val shot = snapshot
         if (shot == null) {
@@ -87,7 +99,7 @@ class SuggestionCycler private constructor(
         // A candidate that is just the word as typed changes nothing, so start past it.
         val typed = wordBeforeCursor(connection)
         while (ordered.size > 1 && textOf(ordered.first()) == typed) ordered = ordered.drop(1) + ordered.first()
-        enter(ime, ordered, "cycle")
+        enter(ime, ordered, "cycle", if (delta < 0) ordered.size - 1 else 0)
     }
 
     private fun rotated(all: List<Any>, start: Int): List<Any> =
@@ -98,21 +110,21 @@ class SuggestionCycler private constructor(
         return before.takeLastWhile { !it.isWhitespace() }
     }
 
-    private fun enter(ime: Any, ordered: List<Any>, why: String) {
+    private fun enter(ime: Any, ordered: List<Any>, why: String, at: Int = 0) {
         val texts = ordered.map(::textOf)
         val target = engine
         if (target == null) {
             Logger.warn("suggestion: Gboard's engine object not captured yet")
             return
         }
-        select.invoke(target, ordered.first(), true)
+        select.invoke(target, ordered[at], true)
         snapshot = null
-        Logger.info("suggestion ($why): entered '${texts.first()}' of ${texts.size}")
+        Logger.info("suggestion ($why): entered '${texts[at]}' of $texts")
         // Whether the pick left a trailing space is read from the editor on the next step.
-        cycle = if (texts.size > 1) Cycle(texts, 0) else null
+        cycle = if (texts.size > 1) Cycle(texts, at) else null
     }
 
-    private fun continueCycle(c: Cycle, connection: InputConnection): Boolean {
+    private fun continueCycle(c: Cycle, connection: InputConnection, delta: Int): Boolean {
         val current = c.texts[c.index]
         val before = connection.getTextBeforeCursor(current.length + 2, 0)?.toString() ?: return false
         val trailing =
@@ -121,7 +133,7 @@ class SuggestionCycler private constructor(
                 before.endsWith(current) -> ""
                 else -> return false
             }
-        c.index = (c.index + 1) % c.texts.size
+        c.index = (c.index + delta).mod(c.texts.size)
         val next = c.texts[c.index]
         connection.beginBatchEdit()
         try {

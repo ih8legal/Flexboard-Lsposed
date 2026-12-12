@@ -44,10 +44,16 @@ object ImeActions {
             // These go through Gboard's own pick, which makes its own edits, so they run outside
             // a batch edit of ours.
             when {
-                action == SwipeAction.SUGGEST -> return pick(connection, cycle = false)
-                action == SwipeAction.CYCLE -> return pick(connection, cycle = true)
-                action == SwipeAction.INSERT_SPACE && suggestAfterSpace() &&
-                    endsWithWhitespace(connection) -> return pick(connection, cycle = false)
+                action == SwipeAction.SUGGEST -> return pick(connection, 0)
+                action == SwipeAction.CYCLE -> return pick(connection, 1)
+                action == SwipeAction.CYCLE_BACK -> return pick(connection, -1)
+                action == SwipeAction.SMART_SPACE -> return smartSpace(connection)
+                action == SwipeAction.INSERT_SPACE && endsWithWhitespace(connection) -> {
+                    // A second space swipe: the suggestion chain has first call, and the period
+                    // takes it when that is off.
+                    if (suggestAfterSpace()) return pick(connection, 0)
+                    if (periodAfterSpace() && spaceToPeriod(connection)) return
+                }
             }
             connection.beginBatchEdit()
             try {
@@ -64,22 +70,59 @@ object ImeActions {
     @Volatile
     var suggestAfterSpace: () -> Boolean = { false }
 
+    /** Whether a swiped space becomes a period on the next swipe. Set once the module starts. */
+    @Volatile
+    var periodAfterSpace: () -> Boolean = { false }
+
+    /**
+     * Mid-word: the main suggestion, then a space if the pick left none. Right after a space: the
+     * space becomes a period and a space. Anywhere else a plain space.
+     */
+    private fun smartSpace(ic: InputConnection) {
+        val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        val midWord = before.isNotEmpty() && !before.last().isWhitespace()
+        if (midWord) {
+            pick(ic, 0)
+            if (!endsWithWhitespace(ic)) insertRawSpace(ic)
+        } else if (!spaceToPeriod(ic)) {
+            insertRawSpace(ic)
+        }
+    }
+
+    /** Turns "word " into "word. ". False, and nothing changed, when it is not that shape. */
+    private fun spaceToPeriod(ic: InputConnection): Boolean {
+        val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
+        if (before.length < 2 || !before.last().isWhitespace()) return false
+        if (!before[0].isLetterOrDigit() && before[0] != ')' && before[0] != '"') return false
+        ic.beginBatchEdit()
+        try {
+            ic.finishComposingText()
+            ic.deleteSurroundingText(1, 0)
+            ic.commitText(". ", 1)
+        } finally {
+            ic.endBatchEdit()
+        }
+        return true
+    }
+
     private fun endsWithWhitespace(ic: InputConnection): Boolean =
         ic.getTextBeforeCursor(1, 0)?.lastOrNull()?.isWhitespace() == true
 
-    private fun pick(ic: InputConnection, cycle: Boolean) {
+    /** [step] is 0 for the main suggestion, 1 to cycle forward, -1 to cycle backward. */
+    private fun pick(ic: InputConnection, step: Int) {
         val cycler = SuggestionCycler.current
         val service = ime
         if (cycler == null || service == null) {
             Logger.warn("suggestion action unavailable: cycler=${cycler != null} ime=${service != null}")
             return
         }
-        if (cycle) cycler.step(service, ic) else cycler.pickMain(service, ic)
+        if (step == 0) cycler.pickMain(service, ic) else cycler.step(service, ic, step)
     }
 
     private fun run(ic: InputConnection, action: SwipeAction, direction: Int) {
         when (action) {
-            SwipeAction.NONE, SwipeAction.SUGGEST, SwipeAction.CYCLE -> Unit
+            SwipeAction.NONE, SwipeAction.SUGGEST, SwipeAction.CYCLE, SwipeAction.CYCLE_BACK,
+            SwipeAction.SMART_SPACE -> Unit
             SwipeAction.RESTORE_DELETED -> restore(ic)
             SwipeAction.INSERT_SPACE -> insertRawSpace(ic)
             SwipeAction.DELETE_CHAR ->

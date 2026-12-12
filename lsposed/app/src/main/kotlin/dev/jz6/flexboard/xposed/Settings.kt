@@ -35,8 +35,18 @@ enum class SwipeAction(
     ),
     CYCLE(
         "cycle",
-        "Cycle suggestions",
+        "Cycle suggestions forward",
         "Replaces the word just entered with the next suggestion from the strip, and wraps around.",
+    ),
+    CYCLE_BACK(
+        "cycle_back",
+        "Cycle suggestions backward",
+        "Like cycling forward, but steps to the previous suggestion. Pairs with a forward gesture to step back.",
+    ),
+    SMART_SPACE(
+        "smart_space",
+        "Autocomplete, space, period",
+        "Mid-word: enters the main suggestion and a space. After a space: turns it into a period and a space.",
     ),
     DELETE_CHAR("delete_char", "Delete character", "Left: backspace. Right: forward delete."),
     MOVE_WORD("move_word", "Move cursor by word", "Moves in the direction of the swipe."),
@@ -67,6 +77,8 @@ object Keys {
     const val DISABLE_GLIDE = "swipe_disable_glide"
     const val SUGGEST_AFTER_SPACE = "swipe_suggest_after_space"
     const val SWIPE_UP_ACTION = "swipe_up_action"
+    const val SWIPE_DOWN_ACTION = "swipe_down_action"
+    const val PERIOD_AFTER_SPACE = "swipe_period_after_space"
 
     /** The old on/off switch for swipe up. Read once, so a user who had it on keeps swipe up. */
     const val LEGACY_SWIPE_UP = "swipe_up_cycle"
@@ -93,6 +105,8 @@ object Defaults {
      * trade the user makes on purpose.
      */
     val SWIPE_UP = SwipeAction.NONE
+    val SWIPE_DOWN = SwipeAction.NONE
+    const val PERIOD_AFTER_SPACE = false
     const val HAPTICS = true
     const val VIBRATION_SLIDER = true
     const val SUGGESTED = true
@@ -137,6 +151,8 @@ class Settings(private val prefs: () -> SharedPreferences?) {
             if (stored != null) return SwipeAction.fromId(stored, Defaults.SWIPE_UP)
             return if (bool(Keys.LEGACY_SWIPE_UP, false)) SwipeAction.CYCLE else Defaults.SWIPE_UP
         }
+    val swipeDown get() = SwipeAction.fromId(str(Keys.SWIPE_DOWN_ACTION), Defaults.SWIPE_DOWN)
+    val periodAfterSpace get() = bool(Keys.PERIOD_AFTER_SPACE, Defaults.PERIOD_AFTER_SPACE)
     val suggestAfterSpace get() = bool(Keys.SUGGEST_AFTER_SPACE, Defaults.SUGGEST_AFTER_SPACE)
     val haptics get() = bool(Keys.HAPTICS, Defaults.HAPTICS)
     val vibrationSlider get() = bool(Keys.VIBRATION_SLIDER, Defaults.VIBRATION_SLIDER)
