@@ -81,6 +81,30 @@ class SuggestionCycler private constructor(
     }
 
     /**
+     * Completes the word being typed. Prefers what Gboard highlighted when that differs from the
+     * typed word (its own correction), else the first suggestion that extends the typed word.
+     * False, and nothing entered, when the word is already complete or nothing fits.
+     */
+    fun pickCompletion(ime: Any, connection: InputConnection): Boolean {
+        val shot = snapshot ?: return false
+        val typed = wordBeforeCursor(connection)
+        if (typed.isEmpty()) return false
+        val all = shot.candidates
+        val choice =
+            shot.highlighted?.takeIf { !textOf(it).equals(typed, ignoreCase = true) }
+                ?: all.firstOrNull {
+                    val t = textOf(it)
+                    t.length > typed.length && t.startsWith(typed, ignoreCase = true)
+                }
+        if (choice == null) {
+            Logger.info("suggestion (complete): '$typed' needs no completion in ${all.map(::textOf)}")
+            return false
+        }
+        enter(ime, rotated(all, all.indexOfFirst { it === choice }), "complete")
+        return true
+    }
+
+    /**
      * One cycling step: the next suggestion ([delta] = 1) or the previous one (-1), or a first
      * pick if nothing is being cycled. Going back from nothing starts at the last suggestion.
      */
