@@ -12,6 +12,7 @@ It lives in [`lsposed/`](lsposed/README.md). The original Morphe patch bundle be
   spacebar press and the suggestion is entered; off types a plain space.
 - **Swipe up as a third gesture** with its own action (cycle suggestions, insert suggestion, and more), and a **suggestion chain** on swipe right: space, then the main suggestion, repeating. Experimental.
 - **Swipe down, forward and backward suggestion cycling, period after a swiped space, and an "Autocomplete, space, period" action.** Emoji on the suggestion strip are skipped when picking.
+- **Apply and restart Gboard** button, ported from the Play Store adblock module, so restart-only settings apply without force-stopping.
 - **Material 3 settings app**, with dynamic color.
 - **Survives Gboard updates.** Targets are found with DexKit by what they do, not by obfuscated name,
   and cached per Gboard version.

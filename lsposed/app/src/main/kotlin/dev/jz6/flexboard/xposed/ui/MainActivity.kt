@@ -14,6 +14,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.TextViewCompat
 import com.google.android.material.R as M
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -93,6 +94,7 @@ class MainActivity : AppCompatActivity() {
         val prefs = app.remotePreferences()
 
         statusCard(prefs != null)
+        restartCard(prefs != null)
         content.addView(testCard, cardParams(top = 16))
 
         section("Swipe") { card ->
@@ -239,13 +241,47 @@ class MainActivity : AppCompatActivity() {
         box.addView(
             text(
                 if (connected) {
-                    "${app.frameworkName ?: "LSPosed"}. Changes apply to Gboard live; force-stop Gboard to apply the ones marked (restart)."
+                    "${app.frameworkName ?: "LSPosed"}. Changes apply to Gboard live; use Restart Gboard below to apply the ones marked (restart)."
                 } else {
                     "Enable this module for Gboard in LSPosed, then reopen this screen. Changes cannot be saved until it is connected."
                 },
                 M.attr.textAppearanceBodyMedium, onColor,
             ),
         )
+        card.addView(box)
+        content.addView(card, cardParams(top = 8))
+    }
+
+    /** The last restart's result, shown under the button until the screen is left. */
+    private var restartStatus: String? = null
+
+    private fun restartCard(connected: Boolean) {
+        val card = MaterialCardView(this, null, M.attr.materialCardViewFilledStyle)
+        val box = column(dp(16))
+        box.addView(text("Restart Gboard", M.attr.textAppearanceTitleMedium, onSurface()))
+        box.addView(
+            text(
+                "Settings marked (restart) are read when Gboard starts. This ends Gboard's process; " +
+                    "it starts again on the next text field.",
+                M.attr.textAppearanceBodyMedium, onSurfaceVariant(),
+            ),
+        )
+        val button =
+            MaterialButton(this).apply {
+                setText("Apply and restart Gboard")
+                isEnabled = connected
+                setOnClickListener {
+                    isEnabled = false
+                    restartStatus = "Restarting\u2026"
+                    render()
+                    GboardRestarter(applicationContext).restart { outcome ->
+                        restartStatus = outcome.message
+                        render()
+                    }
+                }
+            }
+        box.addView(button, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        restartStatus?.let { box.addView(text(it, M.attr.textAppearanceBodySmall, onSurfaceVariant())) }
         card.addView(box)
         content.addView(card, cardParams(top = 8))
     }

@@ -9,6 +9,7 @@ import dev.jz6.flexboard.xposed.discovery.TargetCache
 import dev.jz6.flexboard.xposed.discovery.Targets
 import dev.jz6.flexboard.xposed.hook.FlagHooks
 import dev.jz6.flexboard.xposed.hook.GboardPrefs
+import dev.jz6.flexboard.xposed.hook.RestartReceiver
 import dev.jz6.flexboard.xposed.hook.SwipeHooks
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
@@ -86,6 +87,11 @@ class FlexboardModule : XposedModule() {
 
             // Gboard's own settings first: they must be in place before the first keyboard is built.
             GboardPrefs.apply(application, settings)
+            try {
+                RestartReceiver.register(application)
+            } catch (throwable: Throwable) {
+                Logger.warn("restart receiver unavailable", throwable)
+            }
 
             val targets = resolveTargets(application)
             if (!targets.complete) {

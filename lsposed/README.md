@@ -24,6 +24,7 @@ install the new one, and re-enable the module and its Gboard scope in LSPosed.
 
 | Setting | What it does |
 |---|---|
+| Apply and restart Gboard | A button at the top of the settings app. Sends a protected broadcast (signature permission, with a deadline) to a receiver inside Gboard, which ends its process; the system starts it again on the next text field, so the settings marked (restart) apply without force-stopping by hand. Ported in shape from the Play Store adblock module's restart button, minus its purchase and install-session guards |
 | Swipe anywhere | Gboard's own word-scrub gesture, from any key rather than only backspace |
 | Swipe left / right | Pick the action for each direction (below) |
 | Swipe up | Its own action, off by default, from any key except the spacebar (reserved for Gboard's cursor drag). It claims the gesture, so while it is set the module turns Gboard's flick keys off at start |
