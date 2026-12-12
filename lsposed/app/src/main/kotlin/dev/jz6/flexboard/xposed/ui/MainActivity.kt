@@ -3,6 +3,7 @@ package dev.jz6.flexboard.xposed.ui
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -18,6 +19,7 @@ import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
+import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.google.android.material.appbar.MaterialToolbar
 import dev.jz6.flexboard.xposed.Defaults
@@ -36,6 +38,9 @@ import dev.jz6.flexboard.xposed.SwipeAction
 class MainActivity : AppCompatActivity() {
     private val app get() = application as FlexboardApp
     private lateinit var content: LinearLayout
+
+    /** Built once, so what was typed in it survives the screen being redrawn. */
+    private val testCard by lazy { buildTestCard() }
     private val refresh: () -> Unit = { runOnUiThread { render() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,7 +67,9 @@ class MainActivity : AppCompatActivity() {
                 // Edge to edge is forced at this target; keep the content clear of the bars.
                 setOnApplyWindowInsetsListener { view, insets ->
                     val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                    // The keyboard is shown here too, for the test field; keep content above it.
+                    val keyboard = insets.getInsets(WindowInsets.Type.ime())
+                    view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
                     WindowInsets.CONSUMED
                 }
             }
@@ -86,6 +93,7 @@ class MainActivity : AppCompatActivity() {
         val prefs = app.remotePreferences()
 
         statusCard(prefs != null)
+        content.addView(testCard, cardParams(top = 16))
 
         section("Swipe") { card ->
             toggle(
@@ -93,26 +101,34 @@ class MainActivity : AppCompatActivity() {
                 "Swipe anywhere",
                 "Run Gboard's word-scrub gesture from any key, not just backspace. Off leaves Gboard stock.",
             )
-            actionPicker(card, prefs, Keys.SWIPE_LEFT, Defaults.SWIPE_LEFT, "Swipe left")
-            actionPicker(card, prefs, Keys.SWIPE_RIGHT, Defaults.SWIPE_RIGHT, "Swipe right")
+            val all = SwipeAction.entries
+            // Up has no direction, so only the actions that make sense without one.
+            val up =
+                listOf(
+                    SwipeAction.NONE, SwipeAction.CYCLE, SwipeAction.SUGGEST, SwipeAction.INSERT_SPACE,
+                    SwipeAction.DELETE_WORD, SwipeAction.RESTORE_DELETED,
+                )
+            actionPicker(card, prefs, Keys.SWIPE_LEFT, Defaults.SWIPE_LEFT, "Swipe left", all)
+            actionPicker(card, prefs, Keys.SWIPE_RIGHT, Defaults.SWIPE_RIGHT, "Swipe right", all)
+            actionPicker(
+                card, prefs, Keys.SWIPE_UP_ACTION, Defaults.SWIPE_UP,
+                "Swipe up (replaces Gboard's flick-up keys)", up,
+            )
             val spaceUsed =
                 prefs != null &&
-                    listOf(Keys.SWIPE_LEFT to Defaults.SWIPE_LEFT, Keys.SWIPE_RIGHT to Defaults.SWIPE_RIGHT)
-                        .any { (key, default) ->
-                            SwipeAction.fromId(prefs.getString(key, null), default) == SwipeAction.INSERT_SPACE
-                        }
+                    listOf(
+                        Keys.SWIPE_LEFT to Defaults.SWIPE_LEFT,
+                        Keys.SWIPE_RIGHT to Defaults.SWIPE_RIGHT,
+                        Keys.SWIPE_UP_ACTION to Defaults.SWIPE_UP,
+                    ).any { (key, default) ->
+                        SwipeAction.fromId(prefs.getString(key, null), default) == SwipeAction.INSERT_SPACE
+                    }
             toggle(
-                card, prefs, Keys.SPACE_AUTOCORRECT, Defaults.SPACE_AUTOCORRECT,
-                "Apply autocorrect on swipe space",
-                "On: the space goes through Gboard like a spacebar press, so the highlighted suggestion " +
-                    "is entered. Off: a plain space, and the word stays as typed. Used when a swipe is set to Insert space.",
+                card, prefs, Keys.SUGGEST_AFTER_SPACE, Defaults.SUGGEST_AFTER_SPACE,
+                "Suggestions after a swiped space",
+                "With a swipe set to Insert space: the first swipe types the space, and each swipe after it " +
+                    "enters the strip's main suggestion. Off: every swipe is just a space.",
                 enabled = spaceUsed,
-            )
-            toggle(
-                card, prefs, Keys.SWIPE_UP, Defaults.SWIPE_UP,
-                "Swipe up cycles suggestions (experimental)",
-                "Swipe up on any key to put in the next suggestion from the strip; keep swiping to step through the rest. " +
-                    "Not yet tested on a device.",
             )
             slider(
                 card, prefs, Keys.SWIPE_MAX_WORDS, Defaults.SWIPE_MAX_WORDS, 1, MAX_WORDS_UNLIMITED,
@@ -153,6 +169,40 @@ class MainActivity : AppCompatActivity() {
                 "Offers Google Rambler (agentic dictation) as a choice in Voice settings. It is not turned on for you.",
             )
         }
+    }
+
+    /** A text field to try the keyboard in without leaving the app. */
+    private fun buildTestCard(): MaterialCardView {
+        val card = MaterialCardView(this, null, M.attr.materialCardViewFilledStyle)
+        val box = column(dp(16))
+        box.addView(text("Try the keyboard", M.attr.textAppearanceTitleMedium, onSurface()))
+        box.addView(
+            text(
+                "Type a few words here, then try your swipes. Needs Gboard as the active keyboard.",
+                M.attr.textAppearanceBodyMedium, onSurfaceVariant(),
+            ),
+        )
+        val layout =
+            TextInputLayout(this, null, M.attr.textInputOutlinedStyle).apply {
+                hint = "Type here"
+                endIconMode = TextInputLayout.END_ICON_CLEAR_TEXT
+            }
+        val field =
+            TextInputEditText(layout.context).apply {
+                minLines = 4
+                gravity = Gravity.TOP or Gravity.START
+                inputType =
+                    InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                        InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            }
+        // Same rule as the dropdown: a TextInputLayout needs LinearLayout params.
+        layout.addView(
+            field,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+        box.addView(layout, rowParams(top = 12))
+        card.addView(box)
+        return card
     }
 
     private fun statusCard(connected: Boolean) {
@@ -244,8 +294,8 @@ class MainActivity : AppCompatActivity() {
         key: String,
         default: SwipeAction,
         label: String,
+        actions: List<SwipeAction>,
     ) {
-        val actions = SwipeAction.entries
         val current = SwipeAction.fromId(prefs?.getString(key, null), default)
         val layout =
             TextInputLayout(this, null, M.attr.textInputFilledExposedDropdownMenuStyle).apply {

@@ -26,7 +26,17 @@ enum class SwipeAction(
     INSERT_SPACE(
         "insert_space",
         "Insert space",
-        "Types a space. Whether it also applies autocorrect is the switch below.",
+        "Types a space. With the switch below on, swiping again enters the main suggestion, and keeps going.",
+    ),
+    SUGGEST(
+        "suggest",
+        "Insert suggestion",
+        "Enters the suggestion strip's main suggestion. Swipe again for the next one.",
+    ),
+    CYCLE(
+        "cycle",
+        "Cycle suggestions",
+        "Replaces the word just entered with the next suggestion from the strip, and wraps around.",
     ),
     DELETE_CHAR("delete_char", "Delete character", "Left: backspace. Right: forward delete."),
     MOVE_WORD("move_word", "Move cursor by word", "Moves in the direction of the swipe."),
@@ -55,8 +65,11 @@ object Keys {
     const val SWIPE_MAX_WORDS = "swipe_max_words"
     const val SWIPE_HOLD_MS = "swipe_hold_ms"
     const val DISABLE_GLIDE = "swipe_disable_glide"
-    const val SPACE_AUTOCORRECT = "swipe_space_autocorrect"
-    const val SWIPE_UP = "swipe_up_cycle"
+    const val SUGGEST_AFTER_SPACE = "swipe_suggest_after_space"
+    const val SWIPE_UP_ACTION = "swipe_up_action"
+
+    /** The old on/off switch for swipe up. Read once, so a user who had it on keeps swipe up. */
+    const val LEGACY_SWIPE_UP = "swipe_up_cycle"
     const val HAPTICS = "haptics_primitives"
     const val VIBRATION_SLIDER = "vibration_slider"
     const val SUGGESTED = "suggested_settings"
@@ -73,10 +86,13 @@ object Defaults {
     const val SWIPE_MAX_WORDS = 1
     const val SWIPE_HOLD_MS = 0
     const val DISABLE_GLIDE = true
-    const val SPACE_AUTOCORRECT = true
+    const val SUGGEST_AFTER_SPACE = true
 
-    /** Off by default: this one has not been run on a device. */
-    const val SWIPE_UP = false
+    /**
+     * Off by default. A swipe up on a key is also Gboard's flick-up symbol, so claiming it is a
+     * trade the user makes on purpose.
+     */
+    val SWIPE_UP = SwipeAction.NONE
     const val HAPTICS = true
     const val VIBRATION_SLIDER = true
     const val SUGGESTED = true
@@ -115,8 +131,13 @@ class Settings(private val prefs: () -> SharedPreferences?) {
     val maxWords get() = int(Keys.SWIPE_MAX_WORDS, Defaults.SWIPE_MAX_WORDS).coerceIn(1, MAX_WORDS_UNLIMITED)
     val holdMs get() = int(Keys.SWIPE_HOLD_MS, Defaults.SWIPE_HOLD_MS).coerceIn(0, 1000)
     val disableGlide get() = bool(Keys.DISABLE_GLIDE, Defaults.DISABLE_GLIDE)
-    val swipeUp get() = bool(Keys.SWIPE_UP, Defaults.SWIPE_UP)
-    val spaceAutocorrect get() = bool(Keys.SPACE_AUTOCORRECT, Defaults.SPACE_AUTOCORRECT)
+    val swipeUp: SwipeAction
+        get() {
+            val stored = str(Keys.SWIPE_UP_ACTION)
+            if (stored != null) return SwipeAction.fromId(stored, Defaults.SWIPE_UP)
+            return if (bool(Keys.LEGACY_SWIPE_UP, false)) SwipeAction.CYCLE else Defaults.SWIPE_UP
+        }
+    val suggestAfterSpace get() = bool(Keys.SUGGEST_AFTER_SPACE, Defaults.SUGGEST_AFTER_SPACE)
     val haptics get() = bool(Keys.HAPTICS, Defaults.HAPTICS)
     val vibrationSlider get() = bool(Keys.VIBRATION_SLIDER, Defaults.VIBRATION_SLIDER)
     val suggested get() = bool(Keys.SUGGESTED, Defaults.SUGGESTED)

@@ -10,23 +10,23 @@ import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 /**
- * Cycles through the suggestion strip's candidates, one per call.
+ * Enters and cycles the suggestion strip's candidates.
  *
  * ## How
  *
  * The strip controller is handed every new candidate list; a hook on that setter keeps the latest
- * one and which candidate Gboard highlighted. The first call picks the candidate after the
- * highlighted one through Gboard's own pick method, which is exactly what tapping it does, so
- * Gboard's decoder and its learning see a real selection. Later calls within the same word step
- * on through the *same* list by replacing the text just inserted, using the input connection: by
- * then the strip shows predictions for the next word, so it can no longer be the source.
+ * one and which candidate Gboard highlighted. Entering a suggestion goes through Gboard's own
+ * pick method, which is exactly what tapping it does, so Gboard's decoder and its learning see a
+ * real selection. Cycling then steps on through the *same* list by replacing the text just
+ * entered, using the input connection: by then the strip shows predictions for the next word, so
+ * it can no longer be the source.
  *
  * ## What is guessed
  *
- * Which candidate is the autocorrect (taken to be the highlighted one), and that a pick leaves
- * the text followed by at most one space. Both were read from the code, not observed. When the
- * text before the cursor is not what a pick should have left, the cycle is dropped and the next
- * call starts again from the strip, so a wrong guess costs one swipe, not the user's text.
+ * Which candidate is the main one (taken to be the highlighted one, else the first), and that a
+ * pick leaves the text followed by at most one space. Both were read from the code, not observed.
+ * When the text before the cursor is not what a pick should have left, the cycle is dropped and
+ * the next call starts again from the strip, so a wrong guess costs one swipe, not the user's text.
  */
 class SuggestionCycler private constructor(
     private val select: Method,
@@ -47,26 +47,52 @@ class SuggestionCycler private constructor(
         if (usable.isNotEmpty()) snapshot = Snapshot(usable, highlighted)
     }
 
-    /** One step. Runs on the main thread, inside the touch handler. */
+    /** Enters the main suggestion, then lets [step] cycle through the others. */
+    fun pickMain(ime: Any, connection: InputConnection) {
+        val shot = snapshot
+        if (shot == null) {
+            Logger.info("suggestion: none available yet")
+            return
+        }
+        val all = shot.candidates
+        val main = all.indexOfFirst { it === shot.highlighted }.let { if (it < 0) 0 else it }
+        enter(ime, rotated(all, main), "main")
+    }
+
+    /** One cycling step: the next suggestion, or a first pick if nothing is being cycled. */
     fun step(ime: Any, connection: InputConnection) {
         val active = cycle
         if (active != null && continueCycle(active, connection)) return
         cycle = null
-        start(ime)
+        val shot = snapshot
+        if (shot == null) {
+            Logger.info("suggestion: none available yet")
+            return
+        }
+        val all = shot.candidates
+        val from = all.indexOfFirst { it === shot.highlighted }.let { if (it < 0) 0 else it }
+        var ordered = rotated(all, from)
+        // A candidate that is just the word as typed changes nothing, so start past it.
+        val typed = wordBeforeCursor(connection)
+        while (ordered.size > 1 && textOf(ordered.first()) == typed) ordered = ordered.drop(1) + ordered.first()
+        enter(ime, ordered, "cycle")
     }
 
-    private fun start(ime: Any) {
-        val shot = snapshot ?: return
-        val all = shot.candidates
-        val from = all.indexOfFirst { it === shot.highlighted }.let { if (it < 0) -1 else it }
-        // Strip order, starting after the highlighted candidate and wrapping.
-        val ordered = List(all.size) { all[(from + 1 + it).mod(all.size)] }
+    private fun rotated(all: List<Any>, start: Int): List<Any> =
+        List(all.size) { all[(start + it).mod(all.size)] }
+
+    private fun wordBeforeCursor(connection: InputConnection): String {
+        val before = connection.getTextBeforeCursor(40, 0)?.toString().orEmpty()
+        return before.takeLastWhile { !it.isWhitespace() }
+    }
+
+    private fun enter(ime: Any, ordered: List<Any>, why: String) {
         val texts = ordered.map(::textOf)
-        val first = ordered.first()
-        select.invoke(ime, first, true)
+        select.invoke(ime, ordered.first(), true)
         snapshot = null
+        Logger.info("suggestion ($why): entered '${texts.first()}' of ${texts.size}")
         // Whether the pick left a trailing space is read from the editor on the next step.
-        if (texts.size > 1) cycle = Cycle(texts, 0)
+        cycle = if (texts.size > 1) Cycle(texts, 0) else null
     }
 
     private fun continueCycle(c: Cycle, connection: InputConnection): Boolean {
@@ -88,10 +114,16 @@ class SuggestionCycler private constructor(
         } finally {
             connection.endBatchEdit()
         }
+        Logger.info("suggestion (cycle): '$current' -> '$next'")
         return true
     }
 
     companion object {
+        /** The installed cycler, for the swipe actions. Null until the strip hook is in. */
+        @Volatile
+        var current: SuggestionCycler? = null
+            private set
+
         /**
          * Installs the strip hook and builds a cycler, or returns null and says why. Everything is
          * read by shape: the candidate's text is the string field holding text across the list.
@@ -125,6 +157,7 @@ class SuggestionCycler private constructor(
                     cycler.remember(chain.getArg(0) as? List<*>, chain.getArg(1))
                     result
                 }
+            current = cycler
             return cycler
         }
     }

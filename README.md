@@ -10,7 +10,7 @@ It lives in [`lsposed/`](lsposed/README.md). The original Morphe patch bundle be
   deleted text, insert space, delete or move or select by character or word, or nothing.
 - **Insert space with an autocorrect switch.** With it on, the swipe space goes through Gboard like a
   spacebar press and the suggestion is entered; off types a plain space.
-- **Swipe up cycles suggestions** (experimental, off by default, not yet confirmed on a device).
+- **Swipe up as a third gesture** with its own action (cycle suggestions, insert suggestion, and more), and a **suggestion chain** on swipe right: space, then the main suggestion, repeating. Experimental.
 - **Material 3 settings app**, with dynamic color.
 - **Survives Gboard updates.** Targets are found with DexKit by what they do, not by obfuscated name,
   and cached per Gboard version.

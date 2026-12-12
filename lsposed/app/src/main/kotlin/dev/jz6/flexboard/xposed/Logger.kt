@@ -5,7 +5,10 @@ import android.util.Log
 object Logger {
     const val TAG = "Flexboard"
 
+    // Every line also goes to logcat under the same tag. LSPosed's own log rotates and is hard to
+    // reach, while `logcat -s Flexboard` works from a recording or adb.
     fun info(msg: String) {
+        Log.i(TAG, msg)
         module?.log(Log.INFO, TAG, msg)
     }
 
@@ -18,6 +21,7 @@ object Logger {
     }
 
     private fun log(level: Int, msg: String, t: Throwable?) {
+        if (t != null) Log.println(level, TAG, "$msg\n${Log.getStackTraceString(t)}") else Log.println(level, TAG, msg)
         val m = module ?: return
         if (t != null) m.log(level, TAG, msg, t) else m.log(level, TAG, msg)
     }

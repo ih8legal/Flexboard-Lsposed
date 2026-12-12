@@ -41,6 +41,14 @@ object ImeActions {
     fun perform(action: SwipeAction, direction: Int) {
         val connection = ime?.currentInputConnection ?: return
         try {
+            // These go through Gboard's own pick, which makes its own edits, so they run outside
+            // a batch edit of ours.
+            when {
+                action == SwipeAction.SUGGEST -> return pick(connection, cycle = false)
+                action == SwipeAction.CYCLE -> return pick(connection, cycle = true)
+                action == SwipeAction.INSERT_SPACE && suggestAfterSpace() &&
+                    endsWithWhitespace(connection) -> return pick(connection, cycle = false)
+            }
             connection.beginBatchEdit()
             try {
                 run(connection, action, direction)
@@ -52,9 +60,26 @@ object ImeActions {
         }
     }
 
+    /** Whether swiping again after a space enters suggestions. Set once the module starts. */
+    @Volatile
+    var suggestAfterSpace: () -> Boolean = { false }
+
+    private fun endsWithWhitespace(ic: InputConnection): Boolean =
+        ic.getTextBeforeCursor(1, 0)?.lastOrNull()?.isWhitespace() == true
+
+    private fun pick(ic: InputConnection, cycle: Boolean) {
+        val cycler = SuggestionCycler.current
+        val service = ime
+        if (cycler == null || service == null) {
+            Logger.warn("suggestion action unavailable: cycler=${cycler != null} ime=${service != null}")
+            return
+        }
+        if (cycle) cycler.step(service, ic) else cycler.pickMain(service, ic)
+    }
+
     private fun run(ic: InputConnection, action: SwipeAction, direction: Int) {
         when (action) {
-            SwipeAction.NONE -> Unit
+            SwipeAction.NONE, SwipeAction.SUGGEST, SwipeAction.CYCLE -> Unit
             SwipeAction.RESTORE_DELETED -> restore(ic)
             SwipeAction.INSERT_SPACE -> insertRawSpace(ic)
             SwipeAction.DELETE_CHAR ->

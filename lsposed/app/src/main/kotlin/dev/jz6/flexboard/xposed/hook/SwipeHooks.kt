@@ -61,9 +61,6 @@ object SwipeHooks {
     /** `KeyEvent.KEYCODE_DEL`, which is also what the delete handler is configured to start on. */
     private const val KEYCODE_DEL = 67
 
-    /** `KeyEvent.KEYCODE_SPACE`, the code the spacebar's press carries. */
-    private const val KEYCODE_SPACE = 62
-
     /** How far past the keyboard's edges a swipe may drift before it counts as leaving. */
     private const val SLACK_DP = 48
 
@@ -89,6 +86,11 @@ object SwipeHooks {
                 null
             }
         if (cycler != null) installed += "suggestions"
+        ImeActions.suggestAfterSpace = { settings.suggestAfterSpace }
+        Logger.info(
+            "swipe up: takeover route ${if (shape.route != null) "found" else "MISSING"}, " +
+                "suggestions ${if (cycler != null) "ready" else "UNAVAILABLE"}",
+        )
 
         // The keyboard service. Every non-Gboard action goes through its input connection.
         val onCreate = InputMethodService::class.java.getDeclaredMethod("onCreate")
@@ -145,15 +147,19 @@ object SwipeHooks {
             .intercept { chain ->
                 val self = chain.thisObject
                 val event = chain.getArg(0) as? MotionEvent
-                if (cycler != null && shape.route != null && event != null &&
-                    settings.swipeUp && shape.deleteHandler.isInstance(self)
+                val upAction = settings.swipeUp
+                if (upAction != SwipeAction.NONE && shape.route != null && event != null &&
+                    shape.deleteHandler.isInstance(self) &&
+                    // A swipe that began on backspace belongs to the scrub, not to swipe up.
+                    !(state.startedOnBackspace && event.actionMasked != MotionEvent.ACTION_DOWN)
                 ) {
                     when (state.up.decide(event)) {
                         SwipeUpDetector.CLAIM -> {
                             // The same takeover the scrub makes for its own swipes: the key
                             // pipeline drops the finger, so the letter is not typed.
                             shape.takeOver(self!!)
-                            runCycle(cycler)
+                            Logger.info("swipe up: claimed, running ${upAction.id}")
+                            ImeActions.perform(upAction, -1)
                             return@intercept null
                         }
                         SwipeUpDetector.SWALLOW -> return@intercept null
@@ -192,20 +198,7 @@ object SwipeHooks {
                     return@intercept chain.proceed()
                 }
                 val count = shape.keyData.payload(event) as? Int ?: return@intercept chain.proceed()
-                val time = chain.getArg(1) as? Long ?: 0L
-                // A space that goes through Gboard's own pipeline, so autocorrect is applied. If
-                // that fails the keyboard is left as it was; a raw space is never substituted,
-                // because a half-failed dispatch could type two.
-                val engineSpace: () -> Unit = {
-                    try {
-                        val space = shape.keyData.withCode(event, KEYCODE_SPACE, null)
-                        shape.sendEvent.invoke(self, space, time)
-                        Unit
-                    } catch (throwable: Throwable) {
-                        Logger.warn("swipe space through Gboard failed", throwable)
-                    }
-                }
-                val forwarded = route(count, settings, state, engineSpace)
+                val forwarded = route(count, settings, state)
                 if (forwarded == count) {
                     chain.proceed()
                 } else {
@@ -240,12 +233,7 @@ object SwipeHooks {
      * for a right one. Returns the count to forward, which is [count] unless the action mapped to
      * that direction is one Gboard's engine does not perform itself.
      */
-    private fun route(
-        count: Int,
-        settings: Settings,
-        state: GestureState,
-        engineSpace: () -> Unit,
-    ): Int {
+    private fun route(count: Int, settings: Settings, state: GestureState): Int {
         val cap = settings.maxWords
         val limit = if (cap >= MAX_WORDS_UNLIMITED) Int.MAX_VALUE else cap
 
@@ -255,29 +243,17 @@ object SwipeHooks {
             if (action == SwipeAction.DELETE_WORD) {
                 return if (state.startedOnBackspace || -count <= limit) count else -limit
             }
-            state.runSteps(action, -1, minOf(-count, limit), settings.spaceAutocorrect, engineSpace)
+            state.runSteps(action, -1, minOf(-count, limit))
             return 0
         }
 
         if (count > 0) {
             // Gboard clamps a rightward count to zero and does nothing with it, so it is never
             // forwarded; the mapped action runs here instead.
-            state.runSteps(
-                settings.swipeRight, +1, minOf(count, limit), settings.spaceAutocorrect, engineSpace,
-            )
+            state.runSteps(settings.swipeRight, +1, minOf(count, limit))
             return 0
         }
         return count
-    }
-
-    private fun runCycle(cycler: SuggestionCycler) {
-        val ime = ImeActions.ime ?: return
-        val connection = ime.currentInputConnection ?: return
-        try {
-            cycler.step(ime, connection)
-        } catch (throwable: Throwable) {
-            Logger.warn("swipe up cycle failed", throwable)
-        }
     }
 
     /**
@@ -369,29 +345,16 @@ object SwipeHooks {
         }
 
         /** Runs [action] until [target] steps of this direction have been done in this gesture. */
-        fun runSteps(
-            action: SwipeAction,
-            direction: Int,
-            target: Int,
-            autocorrectSpace: Boolean,
-            engineSpace: () -> Unit,
-        ) {
-            val step = {
-                if (action == SwipeAction.INSERT_SPACE && autocorrectSpace) {
-                    engineSpace()
-                } else {
-                    ImeActions.perform(action, direction)
-                }
-            }
+        fun runSteps(action: SwipeAction, direction: Int, target: Int) {
             if (direction < 0) {
                 while (doneLeft < target) {
                     doneLeft++
-                    step()
+                    ImeActions.perform(action, direction)
                 }
             } else {
                 while (doneRight < target) {
                     doneRight++
-                    step()
+                    ImeActions.perform(action, direction)
                 }
             }
         }
@@ -411,9 +374,6 @@ object SwipeHooks {
 
         fun create(code: Int, category: Any?, payload: Any?, tail: Int): Any =
             constructor.newInstance(code, category, payload, tail)
-
-        fun withCode(instance: Any, code: Int, payload: Any?): Any =
-            create(code, categoryField?.get(instance), payload, tailField.getInt(instance))
 
         fun withPayload(instance: Any, payload: Any?): Any =
             create(
@@ -480,7 +440,7 @@ object SwipeHooks {
         fun takeOver(handler: Any) {
             val target = route!!.get(handler) ?: return
             val method =
-                route.type.declaredMethods.single { it.parameterCount == 0 && it.returnType == Void.TYPE }
+                route.type.declaredMethods.first { it.parameterCount == 0 && it.returnType == Void.TYPE }
             method.invoke(target)
         }
 
@@ -548,15 +508,34 @@ object SwipeHooks {
 
                 // The handler's route to its manager: the one interface-typed field whose type has
                 // exactly one no-argument void method. Absent means swipe up is simply unavailable.
+                // The field is declared on the engine's superclass, not on the engine itself, so
+                // the whole chain is searched. (Searching only the engine found nothing, which
+                // silently disabled swipe up.)
+                val inherited =
+                    generateSequence(engine.superclass) { it.superclass }
+                        .takeWhile { it != Any::class.java }
+                        .flatMap { it.declaredFields.asSequence() }
+                        .filter { !Modifier.isStatic(it.modifiers) }
+                        .toList()
+                val routeCandidates =
+                    (instanceFields + inherited).filter { field ->
+                        field.type.isInterface &&
+                            field.type.declaredMethods.count {
+                                it.parameterCount == 0 && it.returnType == Void.TYPE
+                            } == 1
+                    }
+                // More than one is possible; the real one also has a one-argument void method (the
+                // event sender), which tells it apart.
                 val route =
-                    instanceFields
-                        .filter { field ->
-                            field.type.isInterface &&
-                                field.type.declaredMethods.count {
-                                    it.parameterCount == 0 && it.returnType == Void.TYPE
-                                } == 1
-                        }.singleOrNull()
-                        ?.also { it.isAccessible = true }
+                    (
+                        routeCandidates.singleOrNull()
+                            ?: routeCandidates.singleOrNull { field ->
+                                field.type.declaredMethods.any {
+                                    it.parameterCount == 1 && it.returnType == Void.TYPE
+                                }
+                            }
+                    )?.also { it.isAccessible = true }
+                if (route == null) Logger.warn("swipe up: ${routeCandidates.size} route candidates, none usable")
 
                 return Shape(
                     route = route,

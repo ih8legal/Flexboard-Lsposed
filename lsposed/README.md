@@ -26,8 +26,8 @@ install the new one, and re-enable the module and its Gboard scope in LSPosed.
 |---|---|
 | Swipe anywhere | Gboard's own word-scrub gesture, from any key rather than only backspace |
 | Swipe left / right | Pick the action for each direction (below) |
-| Apply autocorrect on swipe space | For the Insert space action: send the space through Gboard like a spacebar press (autocorrect applies), or a plain space |
-| Swipe up cycles suggestions | **Experimental, off by default.** Swipe up on any key to insert the next suggestion from the strip; keep swiping to step through the rest |
+| Swipe up | Its own action, off by default. It claims the gesture, so it replaces Gboard's flick-up symbol keys while set |
+| Suggestions after a swiped space | With a swipe set to Insert space: the first swipe types the space, each swipe after it enters the strip's main suggestion. Off: every swipe is just a space |
 | Words per swipe | Cap on how many words one swipe handles, 1 to no limit |
 | Hold delay | How long a press must be held before a swipe starts (restart) |
 | Turn off glide typing | A leftward drag is also a glide, so the two conflict (restart) |
@@ -39,17 +39,25 @@ install the new one, and re-enable the module and its Gboard scope in LSPosed.
 ### Swipe actions
 
 Delete word (Gboard's own, drag back to restore; rightwards it deletes the next word), restore
-deleted words, insert space, delete character, move cursor by word or character, select by word or character,
+deleted words, insert space, insert suggestion, cycle suggestions, delete character, move cursor by word or character, select by word or character,
 or do nothing. A swipe that really starts on the backspace key always behaves as Gboard's stock
 delete swipe.
 
-### Swipe up cycling, and what is guessed
+### Suggestion actions, and what is guessed
 
-The first swipe picks the suggestion after the highlighted one through Gboard's own pick method;
-later swipes replace that text with the next candidate from the same list. Which candidate is the
-autocorrect (assumed: the highlighted one) and what a pick leaves in the editor (assumed: the
-text, plus at most one space) were read from the code, not observed. If the text before the cursor
-is not what was expected, the cycle restarts instead of editing blindly.
+**Insert suggestion** enters the strip's main suggestion through Gboard's own pick method, the same
+call a tap makes. **Cycle suggestions** then replaces that text with the next candidate from the
+same list, wrapping around; with nothing to cycle it makes a first pick. A typical setup: swipe right
+set to Insert space, swipe up set to Cycle suggestions. Type a word, swipe right for the space,
+swipe right again for the main suggestion, again for the next one, and swipe up to cycle.
+
+Which candidate is the main one (assumed: the highlighted one, else the first) and what a pick leaves
+in the editor (assumed: the text, plus at most one space) were read from the code, not observed. If
+the text before the cursor is not what was expected, the cycle restarts instead of editing blindly.
+Lines are logged to logcat under the tag `Flexboard`, which is the quickest way to see what a swipe
+did.
+
+The settings screen has a text field, "Try the keyboard", for testing swipes without leaving the app.
 
 ## How it survives Gboard updates
 
