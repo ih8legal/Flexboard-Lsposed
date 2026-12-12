@@ -7,9 +7,18 @@ Built and checked against Gboard `18.0.3.954559732-release-arm64-v8a`.
 
 ## Install
 
-1. Build it (the `LSPosed module` workflow uploads the APKs) and install the debug APK.
+1. Build it: the `LSPosed module` workflow builds a debug APK on every push and uploads it as the
+   `flexboard-lsposed` artifact. Install that APK.
 2. In LSPosed, enable **Flexboard (LSPosed)** and tick **Gboard** in its scope.
 3. Force-stop Gboard, then open **Flexboard** to change settings.
+
+### Signing
+
+Builds are signed with a shared key taken from the repository secrets `KEYSTORE_BASE64`,
+`KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`, so any build installs over the previous one.
+Without the secrets (a fresh clone, a fork pull request) the default debug key is used. Switching a
+device from the default key to the shared key changes the signature once: uninstall the old build,
+install the new one, and re-enable the module and its Gboard scope in LSPosed.
 
 ## Features
 

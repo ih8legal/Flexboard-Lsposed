@@ -1,3 +1,32 @@
+# Flexboard (LSPosed fork)
+
+This fork adds an **LSPosed module** that brings Flexboard's Gboard tweaks to your normal, unmodified
+Gboard: nothing is patched, repackaged or re-signed, and a settings app turns each feature on or off.
+It lives in [`lsposed/`](lsposed/README.md). The original Morphe patch bundle below is unchanged.
+
+**What the module adds on top of the patches**
+
+- **Configurable swipes.** Swipe left and right each get their own action: delete word, restore
+  deleted text, insert space, delete or move or select by character or word, or nothing.
+- **Insert space with an autocorrect switch.** With it on, the swipe space goes through Gboard like a
+  spacebar press and the suggestion is entered; off types a plain space.
+- **Swipe up cycles suggestions** (experimental, off by default, not yet confirmed on a device).
+- **Material 3 settings app**, with dynamic color.
+- **Survives Gboard updates.** Targets are found with DexKit by what they do, not by obfuscated name,
+  and cached per Gboard version.
+- **Ported:** swipe anywhere, swipe left/right, modern haptics, vibration slider everywhere,
+  Suggested Settings, Rambler. **Not ported yet:** the toolbar patches, and the ones that re-sign the
+  APK (clone, signature bypass, hidden features, crash reporter).
+- **CI and signing.** GitHub Actions builds the debug APK on every push to `lsposed-module`, signed
+  with a shared key from repository secrets so each build installs over the last one.
+
+The module is built and checked against Gboard `18.0.3.954559732-release-arm64-v8a`. It compiles in
+CI; most of it has had little or no time on a device, so expect rough edges.
+
+The upstream README is kept as [`README.upstream-backup.md`](README.upstream-backup.md).
+
+---
+
 # Flexboard
 
 Adding swipe gestures to Gboard.
