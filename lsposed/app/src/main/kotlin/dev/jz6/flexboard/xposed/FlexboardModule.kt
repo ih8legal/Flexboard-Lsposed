@@ -9,14 +9,23 @@ import dev.jz6.flexboard.xposed.discovery.TargetCache
 import dev.jz6.flexboard.xposed.discovery.Targets
 import dev.jz6.flexboard.xposed.hook.FlagHooks
 import dev.jz6.flexboard.xposed.hook.GboardPrefs
-import dev.jz6.flexboard.xposed.hook.RestartReceiver
+import dev.jz6.flexboard.xposed.hook.ImeActions
+import dev.jz6.flexboard.xposed.hook.SuggestionCycler
 import dev.jz6.flexboard.xposed.hook.SwipeHooks
+import android.inputmethodservice.InputMethodService
 import io.github.libxposed.api.XposedInterface
+import io.github.libxposed.api.XposedInterface.HookHandle
 import io.github.libxposed.api.XposedModule
+import io.github.libxposed.api.XposedModuleInterface.HotReloadedParam
+import io.github.libxposed.api.XposedModuleInterface.HotReloadingParam
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 
 internal var module: FlexboardModule? = null
+
+private const val SAVED_LOADER = "loader"
+private const val SAVED_IME = "ime"
+private const val SAVED_ENGINE = "engine"
 
 /**
  * Entry point. Runs inside Gboard.
@@ -27,6 +36,13 @@ internal var module: FlexboardModule? = null
  */
 class FlexboardModule : XposedModule() {
     private var processName: String = ""
+
+    /** Gboard's class loader, kept so a hot reload can install again without a new Application. */
+    @Volatile
+    private var gboardLoader: ClassLoader? = null
+
+    @Volatile
+    private var installInProgress = false
 
     override fun onModuleLoaded(param: ModuleLoadedParam) {
         module = this
@@ -43,6 +59,7 @@ class FlexboardModule : XposedModule() {
         ) {
             return
         }
+        gboardLoader = param.classLoader
         try {
             val attach = Application::class.java.getDeclaredMethod("attach", Context::class.java)
             attach.isAccessible = true
@@ -74,7 +91,68 @@ class FlexboardModule : XposedModule() {
         }
     }
 
-    private fun install(application: Application, classLoader: ClassLoader) {
+    /**
+     * Called before the framework swaps this module's code for a newer build. Keeps what only
+     * Gboard can recreate: the objects the actions run on, which are captured by hooks that will
+     * not fire again until Gboard builds them anew. A false return leaves the old code running.
+     */
+    override fun onHotReloading(param: HotReloadingParam): Boolean {
+        val loader = gboardLoader
+        if (installInProgress || loader == null) {
+            Logger.warn("hot reload rejected: installing=$installInProgress loader=${loader != null}")
+            return false
+        }
+        param.setSavedInstanceState(
+            hashMapOf<String, Any?>(
+                SAVED_LOADER to loader,
+                SAVED_IME to ImeActions.ime,
+                SAVED_ENGINE to SuggestionCycler.current?.engineForReload(),
+            ),
+        )
+        return true
+    }
+
+    /** Called in the new code: removes the old hooks, then installs the new ones. */
+    override fun onHotReloaded(param: HotReloadedParam) {
+        module = this
+        processName = param.processName
+        val stuck = param.oldHookHandles.count { !unhookQuietly(it) }
+        if (stuck > 0) {
+            Logger.error("hot reload aborted: $stuck old hooks could not be removed")
+            return
+        }
+        val saved = param.savedInstanceState as? Map<*, *>
+        val loader = saved?.get(SAVED_LOADER) as? ClassLoader
+        val application = runningApplication()
+        if (loader == null || application == null) {
+            Logger.error("hot reload aborted: loader=${loader != null} application=${application != null}")
+            return
+        }
+        gboardLoader = loader
+        Logger.info("hot reload: installing ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        install(application, loader, saved)
+    }
+
+    private fun unhookQuietly(handle: HookHandle): Boolean =
+        try {
+            handle.unhook()
+            true
+        } catch (throwable: Throwable) {
+            Logger.error("could not remove an old hook", throwable)
+            false
+        }
+
+    @SuppressLint("PrivateApi")
+    private fun runningApplication(): Application? =
+        try {
+            Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null) as? Application
+        } catch (throwable: Throwable) {
+            Logger.error("no running application", throwable)
+            null
+        }
+
+    private fun install(application: Application, classLoader: ClassLoader, saved: Map<*, *>? = null) {
+        installInProgress = true
         try {
             val prefs: SharedPreferences? =
                 try {
@@ -86,12 +164,8 @@ class FlexboardModule : XposedModule() {
             val settings = Settings { prefs }
 
             // Gboard's own settings first: they must be in place before the first keyboard is built.
-            GboardPrefs.apply(application, settings)
-            try {
-                RestartReceiver.register(application)
-            } catch (throwable: Throwable) {
-                Logger.warn("restart receiver unavailable", throwable)
-            }
+            // A hot reload is not a start, and must not overwrite what the user changed since.
+            if (saved == null) GboardPrefs.apply(application, settings)
 
             val targets = resolveTargets(application)
             if (!targets.complete) {
@@ -108,9 +182,15 @@ class FlexboardModule : XposedModule() {
                 }
             }
             runGroup("swipe", active) { SwipeHooks.install(this, classLoader, targets, settings) }
+            if (saved != null) {
+                (saved[SAVED_IME] as? InputMethodService)?.let { ImeActions.ime = it }
+                SuggestionCycler.current?.restoreEngine(saved[SAVED_ENGINE])
+            }
             Logger.info("hooks installed: ${active.joinToString(",", "[", "]")}")
         } catch (throwable: Throwable) {
             Logger.error("installation failed", throwable)
+        } finally {
+            installInProgress = false
         }
     }
 

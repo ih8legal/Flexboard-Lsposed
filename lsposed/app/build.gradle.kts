@@ -158,6 +158,7 @@ abstract class GenerateXposedModuleProp : DefaultTask() {
             targetApiVersion=${moduleTargetApiVersion.get()}
             staticScope=true
             exceptionMode=protective
+            autoHotReload=true
             """.trimIndent() + "\n",
         )
         outputDir.get().file("META-INF/xposed/scope.list").asFile.writeText(

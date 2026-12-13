@@ -171,6 +171,13 @@ class SuggestionCycler private constructor(
         return true
     }
 
+    /** Gboard's engine object, carried across a hot reload because only Gboard's code creates it. */
+    fun engineForReload(): Any? = engine
+
+    fun restoreEngine(saved: Any?) {
+        if (saved != null && engine == null) engine = saved
+    }
+
     companion object {
         private val KEYBOARD_OVERRIDES =
             listOf(

@@ -25,6 +25,9 @@ class FlexboardApp :
 
     val connected: Boolean get() = service != null
 
+    /** The bound framework service, or null while not connected. */
+    fun xposedService(): XposedService? = service
+
     val frameworkName: String?
         get() =
             try {
