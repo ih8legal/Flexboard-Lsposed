@@ -43,11 +43,6 @@ enum class SwipeAction(
         "Cycle suggestions backward",
         "Like cycling forward, but steps to the previous suggestion. Pairs with a forward gesture to step back.",
     ),
-    SMART_SPACE(
-        "smart_space",
-        "Autocomplete, space, period",
-        "Mid-word: enters the main suggestion and a space. After a space: turns it into a period and a space.",
-    ),
     DELETE_CHAR("delete_char", "Delete character", "Left: backspace. Right: forward delete."),
     MOVE_WORD("move_word", "Move cursor by word", "Moves in the direction of the swipe."),
     MOVE_CHAR("move_char", "Move cursor by character", "Moves in the direction of the swipe."),
@@ -75,7 +70,6 @@ object Keys {
     const val SWIPE_MAX_WORDS = "swipe_max_words"
     const val SWIPE_HOLD_MS = "swipe_hold_ms"
     const val DISABLE_GLIDE = "swipe_disable_glide"
-    const val SUGGEST_AFTER_SPACE = "swipe_suggest_after_space"
     const val SWIPE_UP_ACTION = "swipe_up_action"
     const val SWIPE_DOWN_ACTION = "swipe_down_action"
     const val PERIOD_AFTER_SPACE = "swipe_period_after_space"
@@ -98,7 +92,6 @@ object Defaults {
     const val SWIPE_MAX_WORDS = 1
     const val SWIPE_HOLD_MS = 0
     const val DISABLE_GLIDE = true
-    const val SUGGEST_AFTER_SPACE = true
 
     /**
      * Off by default. A swipe up on a key is also Gboard's flick-up symbol, so claiming it is a
@@ -106,7 +99,7 @@ object Defaults {
      */
     val SWIPE_UP = SwipeAction.NONE
     val SWIPE_DOWN = SwipeAction.NONE
-    const val PERIOD_AFTER_SPACE = false
+    const val PERIOD_AFTER_SPACE = true
     const val HAPTICS = true
     const val VIBRATION_SLIDER = true
     const val SUGGESTED = true
@@ -153,7 +146,15 @@ class Settings(private val prefs: () -> SharedPreferences?) {
         }
     val swipeDown get() = SwipeAction.fromId(str(Keys.SWIPE_DOWN_ACTION), Defaults.SWIPE_DOWN)
     val periodAfterSpace get() = bool(Keys.PERIOD_AFTER_SPACE, Defaults.PERIOD_AFTER_SPACE)
-    val suggestAfterSpace get() = bool(Keys.SUGGEST_AFTER_SPACE, Defaults.SUGGEST_AFTER_SPACE)
+
+    /**
+     * Whether swipe up and down step through punctuation after a swiped period. It needs a swipe
+     * set to Insert space and the period switch, and turns on the vertical gestures by itself.
+     */
+    val punctuationCycle: Boolean
+        get() =
+            periodAfterSpace &&
+                (swipeLeft == SwipeAction.INSERT_SPACE || swipeRight == SwipeAction.INSERT_SPACE)
     val haptics get() = bool(Keys.HAPTICS, Defaults.HAPTICS)
     val vibrationSlider get() = bool(Keys.VIBRATION_SLIDER, Defaults.VIBRATION_SLIDER)
     val suggested get() = bool(Keys.SUGGESTED, Defaults.SUGGESTED)

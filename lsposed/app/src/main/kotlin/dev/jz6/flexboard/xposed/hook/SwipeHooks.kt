@@ -89,7 +89,6 @@ object SwipeHooks {
                 null
             }
         if (cycler != null) installed += "suggestions"
-        ImeActions.suggestAfterSpace = { settings.suggestAfterSpace }
         ImeActions.periodAfterSpace = { settings.periodAfterSpace }
         Logger.info(
             "swipe up: takeover route ${if (shape.route != null) "found" else "MISSING"}, " +
@@ -159,9 +158,13 @@ object SwipeHooks {
                 val event = chain.getArg(0) as? MotionEvent
                 val upAction = settings.swipeUp
                 val downAction = settings.swipeDown
-                val vertical = upAction != SwipeAction.NONE || downAction != SwipeAction.NONE
+                val vertical = upAction != SwipeAction.NONE || downAction != SwipeAction.NONE || settings.punctuationCycle
                 val isDelete = event != null && shape.deleteHandler.isInstance(self)
-                if (isDelete && event!!.actionMasked == MotionEvent.ACTION_DOWN) state.reset()
+                if (isDelete && event!!.actionMasked == MotionEvent.ACTION_DOWN) {
+                    state.reset()
+                    // Whether this touch can step through punctuation, read once so moves stay cheap.
+                    state.chain = settings.punctuationCycle && ImeActions.punctuationActive()
+                }
                 if (vertical && shape.route != null && isDelete &&
                     // Backspace belongs to the scrub and the spacebar to the cursor drag.
                     !(
@@ -173,8 +176,8 @@ object SwipeHooks {
                         event!!.actionMasked == MotionEvent.ACTION_UP ||
                             event.actionMasked == MotionEvent.ACTION_CANCEL
                     if (state.verticalClaimed && !ended) return@intercept null
-                    val up = if (upAction != SwipeAction.NONE) state.up.decide(event) else SwipeUpDetector.PASS
-                    val down = if (downAction != SwipeAction.NONE) state.down.decide(event) else SwipeUpDetector.PASS
+                    val up = if (upAction != SwipeAction.NONE || state.chain) state.up.decide(event) else SwipeUpDetector.PASS
+                    val down = if (downAction != SwipeAction.NONE || state.chain) state.down.decide(event) else SwipeUpDetector.PASS
                     val claimed =
                         when {
                             up == SwipeUpDetector.CLAIM -> "up" to upAction
@@ -187,7 +190,11 @@ object SwipeHooks {
                         state.verticalClaimed = true
                         shape.takeOver(self!!)
                         Logger.info("swipe ${claimed.first}: claimed, running ${claimed.second.id}")
-                        ImeActions.perform(claimed.second, -1)
+                        // Right after a swiped period, down and up step through punctuation instead.
+                        val delta = if (claimed.first == "down") 1 else -1
+                        if (!(state.chain && ImeActions.cyclePunctuation(delta))) {
+                            ImeActions.perform(claimed.second, -1)
+                        }
                         return@intercept null
                     }
                     if (up == SwipeUpDetector.SWALLOW || down == SwipeUpDetector.SWALLOW) return@intercept null
@@ -362,6 +369,10 @@ object SwipeHooks {
     private class GestureState {
         val up = SwipeUpDetector(upward = true)
         val down = SwipeUpDetector(upward = false)
+
+        /** Whether this touch began right after a swiped punctuation mark. Kept across [reset]. */
+        @Volatile
+        var chain = false
 
         /** Set once a vertical swipe has run, until the finger lifts. */
         @Volatile

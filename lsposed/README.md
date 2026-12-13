@@ -29,8 +29,7 @@ install the new one, and re-enable the module and its Gboard scope in LSPosed.
 | Swipe left / right | Pick the action for each direction (below) |
 | Swipe up | Its own action, off by default, from any key except the spacebar (reserved for Gboard's cursor drag). It claims the gesture, so while it is set the module turns Gboard's flick keys off at start |
 | Swipe down | Same as swipe up (any key but the spacebar, same action list), independent of it. Restart Gboard after changing |
-| Period after a swiped space | With Insert space: a second swipe right after the space makes it ". ". Applies when the suggestions switch below is off, since both want that second swipe |
-| Suggestions after a swiped space | With a swipe set to Insert space: the first swipe types the space, each swipe after it enters the strip's main suggestion. Off: every swipe is just a space |
+| Period and punctuation after a swiped space | With a swipe set to Insert space: the first swipe types a space, the next turns it into ". ". Right after that, swipe down steps to the next mark (`. , ? ! : ; ...`) and swipe up to the previous one, on any key but the spacebar. Needs a restart, and turns off Gboard's flick keys so swipe up reaches every key. On by default |
 | Words per swipe | Cap on how many words one swipe handles, 1 to no limit |
 | Hold delay | How long a press must be held before a swipe starts (restart) |
 | Turn off glide typing | A leftward drag is also a glide, so the two conflict (restart) |
@@ -62,8 +61,7 @@ did.
 
 **Cycle suggestions forward / backward** are separate actions, so one gesture can step on and
 another step back (for example up and down). Going back with nothing being cycled starts at the last
-suggestion. **Autocomplete, space, period** is one action for a right swipe: mid-word it enters the
-main suggestion plus a space; swiped again after the space it turns the space into ". ". A word the system spell checker already knows is kept as typed and only gets the space; if no spell checker answers within half a second it completes as before.
+suggestion.
 
 Only candidates that read as words are used: emoji and punctuation entries on the strip are skipped,
 so they can no longer be picked as the main suggestion. The main suggestion is logged on every strip update.

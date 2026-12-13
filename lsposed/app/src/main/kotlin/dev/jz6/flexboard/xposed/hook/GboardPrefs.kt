@@ -71,7 +71,7 @@ object GboardPrefs {
                 }
             }
 
-            if (settings.swipeUp != SwipeAction.NONE) {
+            if (settings.swipeUp != SwipeAction.NONE || settings.punctuationCycle) {
                 // A swipe up on a key is also Gboard's flick-up symbol. With flick keys on, Gboard
                 // takes the gesture first, so swipe up would only ever reach keys without one.
                 editor.putBoolean(FLICK_SYMBOLS, false)

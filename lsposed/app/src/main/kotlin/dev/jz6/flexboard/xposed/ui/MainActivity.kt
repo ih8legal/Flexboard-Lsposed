@@ -112,7 +112,7 @@ class MainActivity : AppCompatActivity() {
             val up =
                 listOf(
                     SwipeAction.NONE, SwipeAction.CYCLE, SwipeAction.CYCLE_BACK, SwipeAction.SUGGEST,
-                    SwipeAction.SMART_SPACE, SwipeAction.INSERT_SPACE,
+                    SwipeAction.INSERT_SPACE,
                     SwipeAction.DELETE_WORD, SwipeAction.RESTORE_DELETED,
                 )
             actionPicker(card, prefs, Keys.SWIPE_LEFT, Defaults.SWIPE_LEFT, "Swipe left", all)
@@ -133,18 +133,11 @@ class MainActivity : AppCompatActivity() {
                         SwipeAction.fromId(prefs.getString(key, null), default) == SwipeAction.INSERT_SPACE
                     }
             toggle(
-                card, prefs, Keys.SUGGEST_AFTER_SPACE, Defaults.SUGGEST_AFTER_SPACE,
-                "Suggestions after a swiped space",
-                "With a swipe set to Insert space: the first swipe types the space, and each swipe after it " +
-                    "enters the strip's main suggestion. Off: every swipe is just a space.",
-                enabled = spaceUsed,
-            )
-            toggle(
                 card, prefs, Keys.PERIOD_AFTER_SPACE, Defaults.PERIOD_AFTER_SPACE,
-                "Period after a swiped space",
-                "With a swipe set to Insert space: swiping again right after the space turns it into a period " +
-                    "and a space. Used when the suggestions switch above is off, since both take that second swipe. " +
-                    "\"Autocomplete, space, period\" does both in one action.",
+                "Period and punctuation after a swiped space (restart)",
+                "With a swipe set to Insert space: the first swipe types a space, the next turns it into a period. " +
+                    "Then swipe down for the next mark (. , ? ! : ; ...) and swipe up for the previous one, on any " +
+                    "key but the spacebar. Turns off Gboard's flick keys so swipe up can reach every key.",
                 enabled = spaceUsed,
             )
             slider(

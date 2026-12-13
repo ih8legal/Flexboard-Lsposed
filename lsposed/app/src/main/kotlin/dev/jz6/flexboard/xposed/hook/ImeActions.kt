@@ -47,13 +47,8 @@ object ImeActions {
                 action == SwipeAction.SUGGEST -> return pick(connection, 0)
                 action == SwipeAction.CYCLE -> return pick(connection, 1)
                 action == SwipeAction.CYCLE_BACK -> return pick(connection, -1)
-                action == SwipeAction.SMART_SPACE -> return smartSpace(connection)
-                action == SwipeAction.INSERT_SPACE && endsWithWhitespace(connection) -> {
-                    // A second space swipe: the suggestion chain has first call, and the period
-                    // takes it when that is off.
-                    if (suggestAfterSpace()) return pick(connection, 0)
-                    if (periodAfterSpace() && spaceToPeriod(connection)) return
-                }
+                // A second space swipe turns the space into a period and starts the punctuation chain.
+                action == SwipeAction.INSERT_SPACE && periodAfterSpace() && spaceToPeriod(connection) -> return
             }
             connection.beginBatchEdit()
             try {
@@ -66,56 +61,52 @@ object ImeActions {
         }
     }
 
-    /** Whether swiping again after a space enters suggestions. Set once the module starts. */
-    @Volatile
-    var suggestAfterSpace: () -> Boolean = { false }
-
-    /** Whether a swiped space becomes a period on the next swipe. Set once the module starts. */
+    /** Whether a second swiped space becomes a period. Set once the module starts. */
     @Volatile
     var periodAfterSpace: () -> Boolean = { false }
 
-    /**
-     * Mid-word: the main suggestion, then a space if the pick left none. Right after a space: the
-     * space becomes a period and a space. Anywhere else a plain space.
-     */
-    private fun smartSpace(ic: InputConnection) {
-        val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
-        val midWord = before.isNotEmpty() && !before.last().isWhitespace()
-        if (!midWord) {
-            if (!spaceToPeriod(ic)) insertRawSpace(ic)
-            return
-        }
-        val cycler = SuggestionCycler.current
-        val service = ime
-        if (cycler == null || service == null) {
-            Logger.warn("suggestion action unavailable: cycler=${cycler != null} ime=${service != null}")
-            if (!endsWithWhitespace(ic)) insertRawSpace(ic)
-            return
-        }
-        val typed = typedWord(ic)
-        // A word that is already a word is kept as typed: only the space is added. The spell
-        // checker answers asynchronously, so the edit runs when it does, if the cursor has not moved.
-        WordCheck.check(service, typed) { isWord ->
-            val now = service.currentInputConnection ?: return@check
-            val stillThere = typed.isEmpty() || now.getTextBeforeCursor(typed.length, 0)?.toString() == typed
-            if (!stillThere) {
-                Logger.info("smart space dropped: the cursor moved while checking '$typed'")
-                return@check
-            }
-            if (isWord == true) {
-                Logger.info("smart space: '$typed' is already a word, keeping it")
-            } else {
-                Logger.info("smart space: '$typed' is not a known word (check=$isWord), completing")
-                cycler.pickCompletion(service, now)
-            }
-            if (!endsWithWhitespace(now)) insertRawSpace(now)
-        }
+    /** The marks the swipes step through. The first is what the second space swipe inserts. */
+    private val PUNCTUATION = listOf(".", ",", "?", "!", ":", ";", "...")
+
+    /** Index into [PUNCTUATION] of the mark we last put before the cursor, or -1. */
+    @Volatile
+    private var punctuation = -1
+
+    /** Whether the text before the cursor is still the mark and space we inserted last. */
+    fun punctuationActive(): Boolean {
+        val ic = ime?.currentInputConnection ?: return false
+        return activePunctuation(ic) != null
     }
 
-    /** The run of letters, digits and apostrophes just before the cursor. */
-    private fun typedWord(ic: InputConnection): String {
-        val text = ic.getTextBeforeCursor(40, 0)?.toString().orEmpty()
-        return text.takeLastWhile { it.isLetterOrDigit() || it == '\'' }
+    private fun activePunctuation(ic: InputConnection): Int? {
+        val index = punctuation
+        if (index < 0) return null
+        val tail = PUNCTUATION[index] + " "
+        if (ic.getTextBeforeCursor(tail.length, 0)?.toString() == tail) return index
+        punctuation = -1
+        return null
+    }
+
+    /** Swaps the mark for the next ([delta] 1) or previous (-1) one. False when no chain is live. */
+    fun cyclePunctuation(delta: Int): Boolean {
+        val ic = ime?.currentInputConnection ?: return false
+        val index = activePunctuation(ic) ?: return false
+        val next = (index + delta).mod(PUNCTUATION.size)
+        replaceTail(ic, PUNCTUATION[index].length + 1, PUNCTUATION[next] + " ")
+        punctuation = next
+        Logger.info("punctuation: '${PUNCTUATION[index]}' -> '${PUNCTUATION[next]}'")
+        return true
+    }
+
+    private fun replaceTail(ic: InputConnection, remove: Int, with: String) {
+        ic.beginBatchEdit()
+        try {
+            ic.finishComposingText()
+            ic.deleteSurroundingText(remove, 0)
+            ic.commitText(with, 1)
+        } finally {
+            ic.endBatchEdit()
+        }
     }
 
     /** Turns "word " into "word. ". False, and nothing changed, when it is not that shape. */
@@ -123,14 +114,8 @@ object ImeActions {
         val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
         if (before.length < 2 || !before.last().isWhitespace()) return false
         if (!before[0].isLetterOrDigit() && before[0] != ')' && before[0] != '"') return false
-        ic.beginBatchEdit()
-        try {
-            ic.finishComposingText()
-            ic.deleteSurroundingText(1, 0)
-            ic.commitText(". ", 1)
-        } finally {
-            ic.endBatchEdit()
-        }
+        replaceTail(ic, 1, PUNCTUATION[0] + " ")
+        punctuation = 0
         return true
     }
 
@@ -150,8 +135,7 @@ object ImeActions {
 
     private fun run(ic: InputConnection, action: SwipeAction, direction: Int) {
         when (action) {
-            SwipeAction.NONE, SwipeAction.SUGGEST, SwipeAction.CYCLE, SwipeAction.CYCLE_BACK,
-            SwipeAction.SMART_SPACE -> Unit
+            SwipeAction.NONE, SwipeAction.SUGGEST, SwipeAction.CYCLE, SwipeAction.CYCLE_BACK -> Unit
             SwipeAction.RESTORE_DELETED -> restore(ic)
             SwipeAction.INSERT_SPACE -> insertRawSpace(ic)
             SwipeAction.DELETE_CHAR ->
