@@ -102,6 +102,7 @@ class FlexboardModule : XposedModule() {
             Logger.warn("hot reload rejected: installing=$installInProgress loader=${loader != null}")
             return false
         }
+        Logger.info("hot reload: accepted, saving state")
         param.setSavedInstanceState(
             hashMapOf<String, Any?>(
                 SAVED_LOADER to loader,
@@ -115,6 +116,7 @@ class FlexboardModule : XposedModule() {
     /** Called in the new code: removes the old hooks, then installs the new ones. */
     override fun onHotReloaded(param: HotReloadedParam) {
         module = this
+        Logger.info("hot reload: new code running, removing ${param.oldHookHandles.size} old hooks")
         processName = param.processName
         val stuck = param.oldHookHandles.count { !unhookQuietly(it) }
         if (stuck > 0) {

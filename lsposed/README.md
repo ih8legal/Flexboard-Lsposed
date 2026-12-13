@@ -63,7 +63,7 @@ did.
 **Cycle suggestions forward / backward** are separate actions, so one gesture can step on and
 another step back (for example up and down). Going back with nothing being cycled starts at the last
 suggestion. **Autocomplete, space, period** is one action for a right swipe: mid-word it enters the
-main suggestion plus a space; swiped again after the space it turns the space into ". ".
+main suggestion plus a space; swiped again after the space it turns the space into ". ". A word the system spell checker already knows is kept as typed and only gets the space; if no spell checker answers within half a second it completes as before.
 
 Only candidates that read as words are used: emoji and punctuation entries on the strip are skipped,
 so they can no longer be picked as the main suggestion. The main suggestion is logged on every strip update.

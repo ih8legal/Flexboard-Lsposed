@@ -81,18 +81,41 @@ object ImeActions {
     private fun smartSpace(ic: InputConnection) {
         val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
         val midWord = before.isNotEmpty() && !before.last().isWhitespace()
-        if (midWord) {
-            val cycler = SuggestionCycler.current
-            val service = ime
-            if (cycler == null || service == null) {
-                Logger.warn("suggestion action unavailable: cycler=${cycler != null} ime=${service != null}")
-            } else {
-                cycler.pickCompletion(service, ic)
-            }
-            if (!endsWithWhitespace(ic)) insertRawSpace(ic)
-        } else if (!spaceToPeriod(ic)) {
-            insertRawSpace(ic)
+        if (!midWord) {
+            if (!spaceToPeriod(ic)) insertRawSpace(ic)
+            return
         }
+        val cycler = SuggestionCycler.current
+        val service = ime
+        if (cycler == null || service == null) {
+            Logger.warn("suggestion action unavailable: cycler=${cycler != null} ime=${service != null}")
+            if (!endsWithWhitespace(ic)) insertRawSpace(ic)
+            return
+        }
+        val typed = typedWord(ic)
+        // A word that is already a word is kept as typed: only the space is added. The spell
+        // checker answers asynchronously, so the edit runs when it does, if the cursor has not moved.
+        WordCheck.check(service, typed) { isWord ->
+            val now = service.currentInputConnection ?: return@check
+            val stillThere = typed.isEmpty() || now.getTextBeforeCursor(typed.length, 0)?.toString() == typed
+            if (!stillThere) {
+                Logger.info("smart space dropped: the cursor moved while checking '$typed'")
+                return@check
+            }
+            if (isWord == true) {
+                Logger.info("smart space: '$typed' is already a word, keeping it")
+            } else {
+                Logger.info("smart space: '$typed' is not a known word (check=$isWord), completing")
+                cycler.pickCompletion(service, now)
+            }
+            if (!endsWithWhitespace(now)) insertRawSpace(now)
+        }
+    }
+
+    /** The run of letters, digits and apostrophes just before the cursor. */
+    private fun typedWord(ic: InputConnection): String {
+        val text = ic.getTextBeforeCursor(40, 0)?.toString().orEmpty()
+        return text.takeLastWhile { it.isLetterOrDigit() || it == '\'' }
     }
 
     /** Turns "word " into "word. ". False, and nothing changed, when it is not that shape. */
