@@ -64,6 +64,10 @@ object SwipeHooks {
     /** `KeyEvent.KEYCODE_SPACE`. The spacebar is reserved for Gboard's own cursor drag. */
     private const val KEYCODE_SPACE = 62
 
+    private const val PUNCT_UNKNOWN = 0
+    private const val PUNCT_HANDLED = 1
+    private const val PUNCT_NOT_NEEDED = 2
+
     /** How far past the keyboard's edges a swipe may drift before it counts as leaving. */
     private const val SLACK_DP = 48
 
@@ -124,6 +128,24 @@ object SwipeHooks {
             }
         installed += "hold-delay"
 
+        // Sensitivity. The engine compares every movement against one distance; scaling it down
+        // makes a shorter swipe count, so fewer swipes end as a key press. Only the delete
+        // handler is scaled: the spacebar drag keeps Gboard's own feel.
+        shape.distance?.let { method ->
+            module
+                .hook(method)
+                .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept { chain ->
+                    val result = chain.proceed()
+                    if (result is Float && shape.deleteHandler.isInstance(chain.thisObject)) {
+                        result * settings.swipeDistanceScale
+                    } else {
+                        result
+                    }
+                }
+            installed += "sensitivity"
+        }
+
         // The gate. See the class comment, step 1.
         module
             .hook(shape.keyDataAccessor)
@@ -164,6 +186,8 @@ object SwipeHooks {
                     state.reset()
                     // Whether this touch can step through punctuation, read once so moves stay cheap.
                     state.chain = settings.punctuationCycle && ImeActions.punctuationActive()
+                    state.up.scale = settings.swipeDistanceScale
+                    state.down.scale = settings.swipeDistanceScale
                 }
                 if (vertical && shape.route != null && isDelete &&
                     // Backspace belongs to the scrub and the spacebar to the cursor drag.
@@ -276,6 +300,15 @@ object SwipeHooks {
         if (count < 0) {
             // A swipe that began on the delete key is the stock gesture, whatever is mapped.
             val action = if (state.startedOnBackspace) SwipeAction.DELETE_WORD else settings.swipeLeft
+            if (action == SwipeAction.DELETE_WORD && settings.deletePunctuationFirst) {
+                // Decided once, on the first progress of the gesture: if a mark ends the text, this
+                // whole swipe removes only the mark, and the next swipe takes the word.
+                if (state.punctuationFirst == PUNCT_UNKNOWN) {
+                    state.punctuationFirst =
+                        if (ImeActions.deleteTrailingPunctuation()) PUNCT_HANDLED else PUNCT_NOT_NEEDED
+                }
+                if (state.punctuationFirst == PUNCT_HANDLED) return 0
+            }
             if (action == SwipeAction.DELETE_WORD) {
                 return if (state.startedOnBackspace || -count <= limit) count else -limit
             }
@@ -300,6 +333,10 @@ object SwipeHooks {
      * has moved sideways. One pointer is tracked; a second finger cancels the attempt.
      */
     private class SwipeUpDetector(private val upward: Boolean = true) {
+        /** Multiplies the distance the finger must rise. Set at each touch-down. */
+        @Volatile
+        var scale = 1f
+
         private var tracking = false
         private var claimed = false
         private var lowestY = 0f
@@ -321,7 +358,7 @@ object SwipeHooks {
                 MotionEvent.ACTION_MOVE -> {
                     if (claimed) return SWALLOW
                     if (!tracking) return PASS
-                    val flick = FLICK_DP * Resources.getSystem().displayMetrics.density
+                    val flick = FLICK_DP * scale * Resources.getSystem().displayMetrics.density
                     for (h in 0 until event.historySize) {
                         if (qualifies(event.getHistoricalX(h), event.getHistoricalY(h), flick)) return hit()
                     }
@@ -390,7 +427,11 @@ object SwipeHooks {
         private var doneLeft = 0
         private var doneRight = 0
 
+        /** [PUNCT_UNKNOWN], [PUNCT_HANDLED] or [PUNCT_NOT_NEEDED] for the current swipe. */
+        var punctuationFirst = PUNCT_UNKNOWN
+
         fun reset() {
+            punctuationFirst = PUNCT_UNKNOWN
             verticalClaimed = false
             startKeyCode = -1
             startedOnBackspace = false
@@ -475,6 +516,7 @@ object SwipeHooks {
         val handle: Method,
         val sendEvent: Method,
         val engineConstructor: Constructor<*>,
+        val distance: Method?,
         val keyDataAccessor: Method,
         val keyData: KeyData,
         val deleteHandler: Class<*>,
@@ -547,6 +589,17 @@ object SwipeHooks {
                         ?: error("scrub engine has no single four-argument constructor")
                 engineConstructor.isAccessible = true
 
+                // The distance a finger must travel before the engine calls it a swipe: the one
+                // no-argument float getter. Absent only costs the sensitivity setting.
+                val distance =
+                    engine.declaredMethods
+                        .filter {
+                            it.parameterCount == 0 && it.returnType == Float::class.javaPrimitiveType &&
+                                !Modifier.isStatic(it.modifiers)
+                        }.singleOrNull()
+                        ?.also { it.isAccessible = true }
+                if (distance == null) Logger.warn("swipe distance getter not found; sensitivity unavailable")
+
                 val instanceFields =
                     engine.declaredFields
                         .filter { !Modifier.isStatic(it.modifiers) }
@@ -596,6 +649,7 @@ object SwipeHooks {
                     handle = handle,
                     sendEvent = sendEvent,
                     engineConstructor = engineConstructor,
+                    distance = distance,
                     keyDataAccessor = keyDataAccessor,
                     keyData = keyData,
                     deleteHandler = deleteHandler,

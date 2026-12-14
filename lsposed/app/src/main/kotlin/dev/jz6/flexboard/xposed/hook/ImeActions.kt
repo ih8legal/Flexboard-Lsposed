@@ -119,6 +119,31 @@ object ImeActions {
         return true
     }
 
+    private const val MARKS = ".,?!:;\u2026"
+
+    /**
+     * Removes the mark ending the text before the cursor, with any whitespace after it, and
+     * nothing else. False, and nothing touched, when the text does not end that way.
+     */
+    fun deleteTrailingPunctuation(): Boolean {
+        val ic = ime?.currentInputConnection ?: return false
+        val before = ic.getTextBeforeCursor(16, 0)?.toString() ?: return false
+        val trimmed = before.trimEnd()
+        val marks = trimmed.takeLastWhile { it in MARKS }
+        if (marks.isEmpty()) return false
+        val remove = marks.length + (before.length - trimmed.length)
+        ic.beginBatchEdit()
+        try {
+            ic.finishComposingText()
+            ic.deleteSurroundingText(remove, 0)
+        } finally {
+            ic.endBatchEdit()
+        }
+        punctuation = -1
+        Logger.info("swipe delete: removed '${before.takeLast(remove)}' only")
+        return true
+    }
+
     private fun endsWithWhitespace(ic: InputConnection): Boolean =
         ic.getTextBeforeCursor(1, 0)?.lastOrNull()?.isWhitespace() == true
 

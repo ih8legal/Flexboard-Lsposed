@@ -30,6 +30,8 @@ install the new one, and re-enable the module and its Gboard scope in LSPosed.
 | Swipe up | Its own action, off by default, from any key except the spacebar (reserved for Gboard's cursor drag). It claims the gesture, so while it is set the module turns Gboard's flick keys off at start |
 | Swipe down | Same as swipe up (any key but the spacebar, same action list), independent of it. Restart Gboard after changing |
 | Period and punctuation after a swiped space | With a swipe set to Insert space: the first swipe types a space, the next turns it into ". ". Right after that, swipe down steps to the next mark (`. , ? ! : ; ...`) and swipe up to the previous one, on any key but the spacebar. Needs a restart, and turns off Gboard's flick keys so swipe up reaches every key. On by default |
+| Swipe distance | How far a swipe must travel before Gboard treats it as a swipe rather than a key press, 40% to 150% of Gboard's own distance. Lower is more sensitive. Scales Gboard's single start distance for the delete scrub (so also left and right) and the swipe up and down distance. Live, no restart. The spacebar drag is untouched |
+| Delete punctuation first | A swipe left that would delete a word instead removes only the mark ending the text (`. , ? ! : ; …`, and the space after it); the next swipe takes the word. Off by default |
 | Words per swipe | Cap on how many words one swipe handles, 1 to no limit |
 | Hold delay | How long a press must be held before a swipe starts (restart) |
 | Turn off glide typing | A leftward drag is also a glide, so the two conflict (restart) |

@@ -69,6 +69,8 @@ object Keys {
     const val SWIPE_RIGHT = "swipe_right_action"
     const val SWIPE_MAX_WORDS = "swipe_max_words"
     const val SWIPE_HOLD_MS = "swipe_hold_ms"
+    const val SWIPE_DISTANCE = "swipe_distance_pct"
+    const val DELETE_PUNCT_FIRST = "swipe_delete_punct_first"
     const val DISABLE_GLIDE = "swipe_disable_glide"
     const val SWIPE_UP_ACTION = "swipe_up_action"
     const val SWIPE_DOWN_ACTION = "swipe_down_action"
@@ -91,6 +93,8 @@ object Defaults {
     val SWIPE_RIGHT = SwipeAction.RESTORE_DELETED
     const val SWIPE_MAX_WORDS = 1
     const val SWIPE_HOLD_MS = 0
+    const val SWIPE_DISTANCE = 100
+    const val DELETE_PUNCT_FIRST = false
     const val DISABLE_GLIDE = true
 
     /**
@@ -136,6 +140,9 @@ class Settings(private val prefs: () -> SharedPreferences?) {
     val swipeLeft get() = SwipeAction.fromId(str(Keys.SWIPE_LEFT), Defaults.SWIPE_LEFT)
     val swipeRight get() = SwipeAction.fromId(str(Keys.SWIPE_RIGHT), Defaults.SWIPE_RIGHT)
     val maxWords get() = int(Keys.SWIPE_MAX_WORDS, Defaults.SWIPE_MAX_WORDS).coerceIn(1, MAX_WORDS_UNLIMITED)
+    /** How far a swipe must travel, as a fraction of Gboard's own distance. Below 1 is more sensitive. */
+    val swipeDistanceScale: Float get() = int(Keys.SWIPE_DISTANCE, Defaults.SWIPE_DISTANCE).coerceIn(40, 150) / 100f
+    val deletePunctuationFirst get() = bool(Keys.DELETE_PUNCT_FIRST, Defaults.DELETE_PUNCT_FIRST)
     val holdMs get() = int(Keys.SWIPE_HOLD_MS, Defaults.SWIPE_HOLD_MS).coerceIn(0, 1000)
     val disableGlide get() = bool(Keys.DISABLE_GLIDE, Defaults.DISABLE_GLIDE)
     val swipeUp: SwipeAction

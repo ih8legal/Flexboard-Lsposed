@@ -144,6 +144,16 @@ class MainActivity : AppCompatActivity() {
                 card, prefs, Keys.SWIPE_MAX_WORDS, Defaults.SWIPE_MAX_WORDS, 1, MAX_WORDS_UNLIMITED,
                 "Words per swipe",
             ) { if (it >= MAX_WORDS_UNLIMITED) "No limit" else it.toString() }
+            slider(
+                card, prefs, Keys.SWIPE_DISTANCE, Defaults.SWIPE_DISTANCE, 40, 150,
+                "Swipe distance", step = 5,
+            ) { if (it == 100) "Gboard\u2019s default" else "$it% of default" }
+            toggle(
+                card, prefs, Keys.DELETE_PUNCT_FIRST, Defaults.DELETE_PUNCT_FIRST,
+                "Delete punctuation first",
+                "When a swipe left would delete a word but a period, comma or other mark ends the text, that " +
+                    "swipe removes only the mark. The next one takes the word.",
+            )
             slider(card, prefs, Keys.SWIPE_HOLD_MS, Defaults.SWIPE_HOLD_MS, 0, 400, "Hold delay (restart)", step = 10) {
                 "$it ms"
             }
